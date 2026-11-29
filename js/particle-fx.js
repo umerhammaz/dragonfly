@@ -1011,28 +1011,7 @@ else canvas.remove();
 },
 };
 }
-function defineElement(tag) {
-tag = tag || 'particle-fx';
-if (customElements.get(tag)) return;
-customElements.define(
-tag,
-class extends HTMLElement {
-connectedCallback() {
-let preset = {};
-try {
-preset = JSON.parse(this.getAttribute('preset') || '{}');
-} catch (e) {}
-this._fx = mount(this, preset);
-}
-disconnectedCallback() {
-if (this._fx) this._fx.destroy();
-}
-}
-);
-}
-return { mount, defineElement };
+return { mount };
 })(SHAPES);
-
-ParticleFX.defineElement();
 
 export const mount = ParticleFX.mount;
