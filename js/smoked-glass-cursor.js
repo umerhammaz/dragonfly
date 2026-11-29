@@ -1686,8 +1686,8 @@
       sleep();
 
       window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("pointerup", onUp, true);
       window.removeEventListener("pointercancel", sleep);
       window.removeEventListener("blur", sleep);
       window.removeEventListener("resize", onResize);
@@ -1742,8 +1742,8 @@
     ensureHostMounted();
 
     window.addEventListener("pointermove", onMove, { passive: true });
-    window.addEventListener("pointerdown", onDown, { passive: true });
-    window.addEventListener("pointerup", onUp, { passive: true });
+    window.addEventListener("pointerdown", onDown, { passive: true, capture: true });
+    window.addEventListener("pointerup", onUp, { passive: true, capture: true });
     window.addEventListener("pointercancel", sleep, { passive: true });
     window.addEventListener("blur", sleep);
     window.addEventListener("resize", onResize, { passive: true });

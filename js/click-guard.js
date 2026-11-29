@@ -99,7 +99,8 @@ export function initClickGuard({
   for (const type of ALWAYS_BLOCKED) {
     window.addEventListener(type, kill, capture);
   }
-  window.addEventListener("pointerdown", onPointerDown, capture);
+  // Intercept at document capture so window-capture cursor animations still receive pointerdown.
+  document.addEventListener("pointerdown", onPointerDown, capture);
   window.addEventListener("mousedown", onMouseDown, capture);
   window.addEventListener("mouseup", onMouseUp, capture);
   window.addEventListener("click", onClick, capture);
