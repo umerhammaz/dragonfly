@@ -28,7 +28,7 @@
 }
 
 .app-frame {
-  --bg-canvas: #0d0d0d;
+  --bg-canvas: #000000;
   --text-main: #f5f5f5;
   --text-muted: #8b949e;
   --border-card: #e5e7eb;

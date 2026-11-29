@@ -27,7 +27,7 @@ body {
   min-height: 0;
   background: var(--bg-canvas, #ffffff);
   border: 2.5px solid var(--border-frame, #000000);
-  border-radius: 8px;
+  border-radius: 32px;
   position: relative;
   overflow: hidden;
   isolation: isolate;
@@ -58,7 +58,7 @@ body {
 
 .header-pill {
   background: var(--badge-bg, #0d0d0d);
-  border-radius: 14px;
+  border-radius: 32px;
   padding: 8px 10px 8px 20px;
   display: inline-flex;
   align-items: center;
@@ -80,10 +80,10 @@ body {
 }
 
 .pill-btn {
-  background: #494949;
-  color: #ffffff;
+  background: #19191936;
+  color: #1b1b1b;
   border: none;
-  border-radius: 10px;
+  border-radius: 32px;
   padding: 10px 22px;
   font-family: var(--font-geist, sans-serif);
   font-size: 16px;
