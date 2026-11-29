@@ -1,0 +1,66 @@
+{
+  "v": 2,
+  "id": "zc_mx1ziz2t_zmze",
+  "sid": "s_mwz28py1_vnwy",
+  "repo": "umerhammaz/dragonfly",
+  "ts": 1795965565197,
+  "sha": "d8de22aa877debf608b9739d3c026a02d945442e",
+  "branch": "main",
+  "delivery": "restore",
+  "msgSubj": "Zerocommit.dev — Restore to 88d47bb",
+  "msgHash": "9a860e9760865edc",
+  "files": [
+    [
+      "js/particle-fx.js",
+      "m",
+      "man",
+      1,
+      0
+    ],
+    [
+      "js/screen1.js",
+      "m",
+      "man",
+      1,
+      0
+    ]
+  ],
+  "sum": {
+    "files": 2,
+    "add": 0,
+    "mod": 2,
+    "del": 0,
+    "src": {
+      "man": 2
+    }
+  },
+  "warn": {
+    "quarantine": 0,
+    "halluc": 0,
+    "secret": 0,
+    "runtime": 0,
+    "override": false
+  },
+  "safety": {
+    "canary": "8/8",
+    "vault": "persistent"
+  },
+  "base": {
+    "gen": 0,
+    "anc": "T",
+    "race": 0
+  },
+  "verify": 1,
+  "ms": 4459,
+  "restore": {
+    "rid": "rst_mx1ziz2j_xyw4",
+    "fromSha": "0de642100d3f5457245debdc4065ea5dcac59164",
+    "fromTree": "4066b75ea0dad669c58fc2f305724b9b58b50ea2",
+    "toSha": "88d47bb640ee680cd343836dfb1847ad3c2f397b",
+    "toTree": "896a84b0aa9f5fafb128b8cb5452508ba142019a",
+    "backup": "backup/main-20261129-151915-0de6421",
+    "isUndo": false,
+    "undoesId": ""
+  },
+  "hash": "bbff96ba5ae9e83a"
+}
