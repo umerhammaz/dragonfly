@@ -2,13 +2,13 @@ import { mount as mountParticles } from "./particle-fx.js";
 
 const PRESET = {
   shape: "blackhole",
-  params: { a: 1, b: 1, c: 0 },
-  count: 13500,
-  mods: { twist: -1.75 },
-  motion: { speed: 0.15, spin: -1.55, yaw: 3.14, tilt: -1.5, swirl: 4, wave: 0.15, morph: 1 },
-  color: { mode: "angle", stops: ["#b8b8b8", "#4d4d4d", "#8c8c8c", "#ffffff"] },
-  light: { mode: "studio", angle: -1.38, height: -1, speed: 3, strength: 2, ambient: 1, rim: 1.5, specular: 0.65 },
-  render: { transparent: true, trail: 0.77, zoom: 2.91, x: 0.02, y: -0.04, quality: "potato", auto: false }
+  params: { a: 1, b: 0.19, c: 0 },
+  count: 14000,
+  mods: { hollow: 0.2 },
+  motion: { speed: 0.3, spin: -1.8, yaw: -1.13, tilt: 1.5, swirl: 1.6, morph: 6.5 },
+  color: { mode: "radius", stops: ["#ffffff", "#2b2b2b", "#303030", "#d9d9d9"] },
+  light: { mode: "studio", angle: 0.78, height: 0.58, strength: 1.25, ambient: 0.16, rim: 0.75, specular: 0.65 },
+  render: { transparent: true, trail: 0.74, size: 1, zoom: 2.22, x: 0.001, y: -0.008, contrast: 0.85, gamma: 1.5, dof: 0.82, links: 0.55, quality: "potato", auto: false }
 };
 
 export function mount(stage) {
