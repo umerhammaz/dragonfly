@@ -141,7 +141,7 @@ body {
   font-family: var(--font-geist-mono, monospace);
   font-size: 10px;
   letter-spacing: 0.1em;
-  color: var(--text-muted, #7c878e);
+  color: var(--text-muted, #868686);
   opacity: 0;
   transform: translateY(4px);
   transition: opacity 0.2s ease, transform 0.2s ease;
@@ -160,7 +160,7 @@ body {
   justify-content: space-between;
   width: 18px;
   height: 36px;
-  border: 1.5px solid var(--btn-border, #d1d5db);
+  border: 1.5px solid var(--btn-border, #d6d6d6);
   border-radius: 10px;
   padding: 4px 0;
   background: var(--bg-canvas, #ffffff);
@@ -255,7 +255,7 @@ body {
   font-family: var(--font-geist, sans-serif);
   font-size: clamp(28px, 4.4vw, 78px);
   font-weight: 400;
-  color: var(--text-muted, #7c878e);
+  color: var(--text-muted, #868686);
   letter-spacing: -0.02em;
   line-height: 1;
   margin: 0;
@@ -288,7 +288,7 @@ body {
   font-size: 12px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--text-muted, #7c878e);
+  color: var(--text-muted, #868686);
 }
 
 .screen-heading {
@@ -303,7 +303,7 @@ body {
   max-width: 48ch;
   font-size: clamp(16px, 1.5vw, 20px);
   line-height: 1.5;
-  color: var(--text-muted, #7c878e);
+  color: var(--text-muted, #868686);
 }
 
 .screen-actions {
