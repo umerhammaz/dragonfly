@@ -1,0 +1,56 @@
+{
+  "v": 2,
+  "id": "zc_mx15sbu0_gro9",
+  "sid": "s_mx15d3uw_b9cb",
+  "repo": "umerhammaz/dragonfly",
+  "ts": 1795915612943,
+  "sha": "fbc208daf2e37fd6da6debdd02f668fef1d8cfce",
+  "branch": "main",
+  "delivery": "direct",
+  "msgSubj": "feat(sync): Synchronized 2 file(s) across 1 prompt turn(s)",
+  "msgHash": "d38c86ae05ee04ed",
+  "files": [
+    [
+      "zerocommit_0.svg",
+      "a",
+      "man",
+      1,
+      0
+    ],
+    [
+      "zerocommit.svg",
+      "m",
+      "man",
+      1,
+      0
+    ]
+  ],
+  "sum": {
+    "files": 2,
+    "add": 1,
+    "mod": 1,
+    "del": 0,
+    "src": {
+      "man": 2
+    }
+  },
+  "warn": {
+    "quarantine": 0,
+    "halluc": 0,
+    "secret": 0,
+    "runtime": 0,
+    "override": false
+  },
+  "safety": {
+    "canary": "8/8",
+    "vault": "persistent"
+  },
+  "base": {
+    "gen": 1,
+    "anc": "T",
+    "race": 0
+  },
+  "verify": 1,
+  "ms": 4304,
+  "hash": "18aad036e2a48da1"
+}
