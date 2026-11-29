@@ -85,71 +85,71 @@
        gradientTransform="matrix(0.86565,0,0,1.13112,-3.864,-11.047)" />
     <filter
        style="color-interpolation-filters:sRGB"
-       id="filter347"
+       id="filter159"
        x="0"
        y="0"
        width="1"
        height="1">
       <feColorMatrix
-         values="1 0 0 -0.575949 -0 0 1 0 -0.575949 -0 0 0 1 -0.575949 -0 0 0 0 1 0"
-         id="feColorMatrix347" />
+         values="1.99 -0.6 -0.6 0 -0.61 -0.6 1.99 -0.6 0 -0.61 -0.6 -0.6 1.99 0 -0.61 0 0 0 1 0 "
+         id="feColorMatrix159" />
     </filter>
     <filter
        style="color-interpolation-filters:sRGB"
-       id="filter348"
+       id="filter160"
        x="0"
        y="0"
        width="1"
        height="1">
       <feColorMatrix
-         values="1 0 0 -0.575949 -0 0 1 0 -0.575949 -0 0 0 1 -0.575949 -0 0 0 0 1 0"
-         id="feColorMatrix348" />
+         values="1.99 -0.6 -0.6 0 -0.61 -0.6 1.99 -0.6 0 -0.61 -0.6 -0.6 1.99 0 -0.61 0 0 0 1 0 "
+         id="feColorMatrix160" />
     </filter>
     <filter
        style="color-interpolation-filters:sRGB"
-       id="filter349"
+       id="filter161"
        x="0"
        y="0"
        width="1"
        height="1">
       <feColorMatrix
-         values="1 0 0 -0.575949 -0 0 1 0 -0.575949 -0 0 0 1 -0.575949 -0 0 0 0 1 0"
-         id="feColorMatrix349" />
+         values="1.99 -0.6 -0.6 0 -0.61 -0.6 1.99 -0.6 0 -0.61 -0.6 -0.6 1.99 0 -0.61 0 0 0 1 0 "
+         id="feColorMatrix161" />
     </filter>
     <filter
        style="color-interpolation-filters:sRGB"
-       id="filter350"
+       id="filter162"
        x="0"
        y="0"
        width="1"
        height="1">
       <feColorMatrix
-         values="1 0 0 -0.575949 -0 0 1 0 -0.575949 -0 0 0 1 -0.575949 -0 0 0 0 1 0"
-         id="feColorMatrix350" />
+         values="1.99 -0.6 -0.6 0 -0.61 -0.6 1.99 -0.6 0 -0.61 -0.6 -0.6 1.99 0 -0.61 0 0 0 1 0 "
+         id="feColorMatrix162" />
     </filter>
   </defs>
   <path
      fill="url(#b)"
      d="m 9.197,4.693 c 0.711,1.087 1.166,2.696 1.196,4.5 v 0.39 c -0.03,1.804 -0.49,3.413 -1.196,4.5 -0.92,1.55 -2.271,2.247 -3.798,2.247 -0.94,0 -1.826,-0.085 -2.577,-0.736 1.126,1.322 2.612,2.123 4.244,2.13 h 0.025 c 3.538,0 6.405,-3.732 6.405,-8.336 0,-4.467 -2.702,-8.12 -6.1,-8.329 C 7.296,1.053 7.191,1.053 7.091,1.053 5.449,1.053 3.953,1.853 2.822,3.175 3.572,2.525 4.408,2.498 5.349,2.498 6.87,2.492 8.282,3.136 9.197,4.693"
-     style="fill:url(#b);stroke-width:1.16951;filter:url(#filter350)"
+     style="fill:url(#b);stroke-width:1.16951;filter:url(#filter162)"
      transform="matrix(1.02924,0,0,1.02924,-0.58,0.85)"
      id="path11" />
   <path
      fill="url(#c)"
      d="m 9.197,14.083 c -0.585,0.905 -1.346,1.446 -2.177,1.446 -1.866,0 -3.377,-2.748 -3.377,-6.148 0,-3.4 1.51,-6.147 3.377,-6.147 0.831,0 1.587,0.547 2.177,1.446 C 8.277,3.13 6.91,2.14 5.389,2.14 4.453,2.14 3.573,2.511 2.822,3.162 1.511,4.7 0.685,6.92 0.685,9.388 c 0,2.468 0.826,4.689 2.137,6.212 0.75,0.652 1.626,1.023 2.567,1.023 1.526,0 2.893,-0.984 3.808,-2.54"
-     style="fill:url(#c);stroke-width:1.16951;filter:url(#filter349)"
+     style="fill:url(#c);stroke-width:1.16951;filter:url(#filter161)"
      transform="matrix(1.02924,0,0,1.02924,-0.58,0.85)"
      id="path12" />
   <path
      d="m 14.75,5.204 5.609,3.442 V 10.4 l -5.61,3.459 V 11.587 L 18.213,9.531 14.75,7.483 Z"
-     style="font-stretch:condensed;font-size:14.6597px;line-height:0;font-family:Impact;-inkscape-font-specification:'Impact Condensed';text-align:center;letter-spacing:0;word-spacing:0;text-anchor:middle;fill:#ffffff;stroke-width:27.199;filter:url(#filter348)"
+     style="font-stretch:condensed;font-size:14.6597px;line-height:0;font-family:Impact;-inkscape-font-specification:'Impact Condensed';text-align:center;letter-spacing:0;word-spacing:0;text-anchor:middle;fill:#ffffff;stroke-width:27.199;filter:url(#filter160)"
      aria-label="&gt;"
      transform="matrix(1.02924,0,0,1.02924,-0.58,0.85)"
      id="path13" />
   <path
      fill="url(#d)"
      d="m 14.75,5.204 v 2.28 l 3.462,2.051 2.147,-0.89 z"
-     style="fill:url(#d);stroke-width:0.98953;filter:url(#filter347)"
+     style="fill:url(#d);stroke-width:0.98953;filter:url(#filter159)"
      transform="matrix(1.02924,0,0,1.02924,-0.58,0.85)"
      id="path14" />
 </svg>
