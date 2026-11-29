@@ -1,17 +1,6 @@
-.screen--hero {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-}
-
 .screen1-bg {
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-}
-
-.screen--hero .typography-group {
-  position: relative;
-  z-index: 1;
 }

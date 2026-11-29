@@ -21,8 +21,18 @@ const PRESET = {
 };
 
 export function mount(stage) {
-  const host = stage.querySelector(".screen1-bg");
-  if (!host) return;
+  const frame = stage.closest(".app-frame");
+  if (!frame) return;
+
+  const host = document.createElement("div");
+  host.className = "screen1-bg";
+  host.setAttribute("aria-hidden", "true");
+  frame.insertBefore(host, frame.firstChild);
+
   const fx = mountParticles(host, PRESET);
-  return () => fx.destroy();
+
+  return () => {
+    fx.destroy();
+    host.remove();
+  };
 }
