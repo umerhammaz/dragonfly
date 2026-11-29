@@ -1,0 +1,56 @@
+{
+  "v": 2,
+  "id": "zc_mx1yqhls_m2rq",
+  "sid": "s_mwz28py1_vnwy",
+  "repo": "umerhammaz/dragonfly",
+  "ts": 1795964235934,
+  "sha": "28d5134c16ca930f7ceb9544d6ed5ae91bcb86c8",
+  "branch": "main",
+  "delivery": "direct",
+  "msgSubj": "feat(sync): Synchronized 2 file(s) across 1 prompt turn(s)",
+  "msgHash": "d38c86ae05ee04ed",
+  "files": [
+    [
+      "js/particle-fx.js",
+      "m",
+      "ai",
+      1,
+      0
+    ],
+    [
+      "js/screen1.js",
+      "m",
+      "ai",
+      1,
+      0
+    ]
+  ],
+  "sum": {
+    "files": 2,
+    "add": 0,
+    "mod": 2,
+    "del": 0,
+    "src": {
+      "ai": 2
+    }
+  },
+  "warn": {
+    "quarantine": 0,
+    "halluc": 0,
+    "secret": 0,
+    "runtime": 0,
+    "override": false
+  },
+  "safety": {
+    "canary": "8/8",
+    "vault": "persistent"
+  },
+  "base": {
+    "gen": 11,
+    "anc": "T",
+    "race": 0
+  },
+  "verify": 1,
+  "ms": 5216,
+  "hash": "42873215229b1e69"
+}
