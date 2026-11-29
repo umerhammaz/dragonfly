@@ -1,0 +1,49 @@
+{
+  "v": 2,
+  "id": "zc_mx2hpo2i_dwc9",
+  "sid": "s_mx2d2wpw_4dpc",
+  "repo": "umerhammaz/dragonfly",
+  "ts": 1795996110535,
+  "sha": "d2fa7bd243de67904072d2c19065888d11d5bc8f",
+  "branch": "main",
+  "delivery": "direct",
+  "msgSubj": "feat(sync): Synchronized 1 file(s) across 1 prompt turn(s)",
+  "msgHash": "bae5e83705ee04ed",
+  "files": [
+    [
+      "assests/orbs.txt",
+      "a",
+      "man",
+      1,
+      0
+    ]
+  ],
+  "sum": {
+    "files": 1,
+    "add": 1,
+    "mod": 0,
+    "del": 0,
+    "src": {
+      "man": 1
+    }
+  },
+  "warn": {
+    "quarantine": 0,
+    "halluc": 0,
+    "secret": 0,
+    "runtime": 0,
+    "override": false
+  },
+  "safety": {
+    "canary": "8/8",
+    "vault": "persistent"
+  },
+  "base": {
+    "gen": 1,
+    "anc": "T",
+    "race": 0
+  },
+  "verify": 1,
+  "ms": 7976,
+  "hash": "f7cbdfc44c08b214"
+}
