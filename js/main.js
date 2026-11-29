@@ -1,5 +1,8 @@
+import { initClickGuard } from "./click-guard.js";
 import { initNavDialer } from "./nav-dialer.js";
 import { DEFAULT_ROUTE, NAV_SECTIONS, initRouter } from "./router.js";
+
+initClickGuard();
 
 const stage = document.getElementById("screen-stage");
 const btn = document.querySelector(".pill-btn");
