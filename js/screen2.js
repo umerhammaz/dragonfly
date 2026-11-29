@@ -1,5 +1,3 @@
-import { CURSOR_NUDGE_EVENT } from "./cursor.js";
-
 const LOGO_BASE = "./LLM-Chat-Logos/SVG/";
 const CYCLE_INTERVAL_MS = 2200;
 const EXIT_CLEANUP_MS = 340;
@@ -202,7 +200,6 @@ export function mount(stage) {
     lastWheelAt = now;
     const direction = e.deltaY > 0 ? 1 : -1;
     step(direction, true);
-    pill.dispatchEvent(new CustomEvent(CURSOR_NUDGE_EVENT, { bubbles: true, detail: direction }));
   };
 
   const onPointerEnter = (e) => {
