@@ -1,0 +1,99 @@
+{
+  "v": 2,
+  "id": "zc_mx18k118_odgp",
+  "sid": "s_mwz28py1_vnwy",
+  "repo": "umerhammaz/dragonfly",
+  "ts": 1795920264561,
+  "sha": "7fc49367244d3a788d74c9003ec01d2772e38893",
+  "branch": "main",
+  "delivery": "direct",
+  "msgSubj": "feat(sync): Synchronized 6 file(s) across 1 prompt turn(s)",
+  "msgHash": "4b45d78a05ee04ed",
+  "files": [
+    [
+      "index.html",
+      "m",
+      "ai",
+      1,
+      0
+    ],
+    [
+      "js/main.js",
+      "m",
+      "ai",
+      1,
+      2
+    ],
+    [
+      "js/nav-dialer.js",
+      "m",
+      "ai",
+      1,
+      0
+    ],
+    [
+      "js/screen2.js",
+      "m",
+      "ai",
+      1,
+      0
+    ],
+    [
+      "css/main.css",
+      "m",
+      "ai",
+      1,
+      0
+    ],
+    [
+      "js/smoked-glass-cursor.js",
+      "a",
+      "ai",
+      1,
+      0
+    ],
+    [
+      "js/cursor.js",
+      "d",
+      "man",
+      1,
+      0
+    ],
+    [
+      "js/dot-lens.js",
+      "d",
+      "man",
+      1,
+      0
+    ]
+  ],
+  "sum": {
+    "files": 8,
+    "add": 1,
+    "mod": 5,
+    "del": 2,
+    "src": {
+      "ai": 6,
+      "man": 2
+    }
+  },
+  "warn": {
+    "quarantine": 0,
+    "halluc": 1,
+    "secret": 0,
+    "runtime": 0,
+    "override": false
+  },
+  "safety": {
+    "canary": "8/8",
+    "vault": "persistent"
+  },
+  "base": {
+    "gen": 9,
+    "anc": "T",
+    "race": 0
+  },
+  "verify": 1,
+  "ms": 5994,
+  "hash": "e5c0721af9c6767a"
+}
