@@ -1,11 +1,6 @@
-import { mount as mountParticles } from "./particle-fx.js";
+import { mountScreen2Cloud } from "./screen2-cloud.js";
 
 const LOGO_BASE = "./LLM-Chat-Logos/SVG/";
-const PARTICLE_PRESET = {
-  shape: "galaxy",
-  count: 3000,
-  render: { trail: 0.35, size: 2, quality: "normal", auto: true }
-};
 const CYCLE_INTERVAL_MS = 2200;
 const EXIT_CLEANUP_MS = 340;
 const SQUISH_MS = 140;
@@ -57,8 +52,16 @@ export function mount(stage) {
   const viewport = stage.querySelector(".llm-pill__viewport");
   if (!pill || !viewport) return;
 
-  const backdrop = stage.querySelector(".instant-backdrop");
-  const fx = backdrop ? mountParticles(backdrop, PARTICLE_PRESET) : null;
+  const frame = stage.closest(".app-frame");
+  let bgHost = null;
+  let fx = null;
+  if (frame) {
+    bgHost = document.createElement("div");
+    bgHost.className = "screen2-bg";
+    bgHost.setAttribute("aria-hidden", "true");
+    frame.insertBefore(bgHost, frame.firstChild);
+    fx = mountScreen2Cloud(bgHost);
+  }
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -278,5 +281,6 @@ export function mount(stage) {
     reducedMotion.removeEventListener("change", onMotionChange);
     if (audioCtx) audioCtx.close();
     fx?.destroy();
+    bgHost?.remove();
   };
 }

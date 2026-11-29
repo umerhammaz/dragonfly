@@ -1,21 +1,16 @@
-.screen--instant {
-  position: relative;
-  isolation: isolate;
-  justify-content: flex-end;
-  align-items: center;
-}
-
-.instant-backdrop {
+.screen2-bg {
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  overflow: hidden;
+}
+
+.screen--instant {
+  justify-content: flex-end;
+  align-items: center;
 }
 
 .instant-stage {
-  position: relative;
-  z-index: 1;
   width: 100%;
   display: flex;
   justify-content: center;
