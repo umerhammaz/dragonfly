@@ -1,9 +1,21 @@
 .screen--instant {
+  position: relative;
+  isolation: isolate;
   justify-content: flex-end;
   align-items: center;
 }
 
+.instant-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
 .instant-stage {
+  position: relative;
+  z-index: 1;
   width: 100%;
   display: flex;
   justify-content: center;
