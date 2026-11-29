@@ -27,7 +27,7 @@ body {
   min-height: 0;
   background: var(--bg-canvas, #ffffff);
   border: 2.5px solid var(--border-frame, #000000);
-  border-radius: 32px;
+  border-radius: 42px;
   position: relative;
   overflow: hidden;
   isolation: isolate;
