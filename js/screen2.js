@@ -53,6 +53,7 @@ export function mount(stage) {
   if (!pill || !viewport) return;
 
   const frame = stage.closest(".app-frame");
+  const centerSlot = stage.querySelector(".instant-center");
   let bgHost = null;
   let fx = null;
   if (frame) {
@@ -62,6 +63,21 @@ export function mount(stage) {
     frame.insertBefore(bgHost, frame.firstChild);
     fx = mountScreen2Cloud(bgHost);
   }
+
+  // Offset-based alignment ignores the stage route-transition transform.
+  const syncCloudCenter = () => {
+    if (!bgHost || !frame || !centerSlot) return;
+    if (!centerSlot.offsetHeight) {
+      bgHost.style.setProperty("--cloud-auto-y", "0px");
+      return;
+    }
+    let top = 0;
+    for (let el = centerSlot; el && el !== frame; el = el.offsetParent) {
+      top += el.offsetTop;
+    }
+    const offsetY = Math.round(top + centerSlot.offsetHeight / 2 - frame.clientHeight / 2);
+    bgHost.style.setProperty("--cloud-auto-y", `${offsetY}px`);
+  };
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -249,7 +265,12 @@ export function mount(stage) {
 
   const onMotionChange = () => scheduleCycle();
 
-  const resizeObserver = new ResizeObserver(measureWidths);
+  const syncLayout = () => {
+    measureWidths();
+    syncCloudCenter();
+  };
+
+  const resizeObserver = new ResizeObserver(syncLayout);
   resizeObserver.observe(stage);
 
   pill.addEventListener("click", onClick);
@@ -261,8 +282,8 @@ export function mount(stage) {
   document.addEventListener("visibilitychange", onVisibilityChange);
   reducedMotion.addEventListener("change", onMotionChange);
 
-  measureWidths();
-  document.fonts?.ready.then(measureWidths);
+  syncLayout();
+  document.fonts?.ready.then(syncLayout);
   scheduleCycle();
 
   return () => {
