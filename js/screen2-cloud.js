@@ -584,9 +584,8 @@ function createRenderer(host, preset, cloud) {
   }
 
   function resize() {
-    const rect = host.getBoundingClientRect();
-    const cssW = Math.max(MIN_SIDE, Math.round(rect.width));
-    const cssH = Math.max(MIN_SIDE, Math.round(rect.height));
+    const cssW = Math.max(MIN_SIDE, Math.round(host.clientWidth));
+    const cssH = Math.max(MIN_SIDE, Math.round(host.clientHeight));
     const dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP);
     let w = Math.max(MIN_SIDE, Math.round(cssW * dpr * tier.scale));
     let h = Math.max(MIN_SIDE, Math.round(cssH * dpr * tier.scale));

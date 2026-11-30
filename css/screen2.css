@@ -1,6 +1,11 @@
 .screen2-bg {
+  --cloud-scale: 50%;
+  --cloud-x: 0px;
+  --cloud-y: 0px;
   position: absolute;
   inset: 0;
+  transform: translate(var(--cloud-x), var(--cloud-y)) scale(var(--cloud-scale));
+  transform-origin: center;
   z-index: 0;
   pointer-events: none;
 }
