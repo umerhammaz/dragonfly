@@ -6,6 +6,8 @@ const EXIT_CLEANUP_MS = 340;
 const SQUISH_MS = 140;
 const WHEEL_COOLDOWN_MS = 240;
 const WIDTH_BUFFER_PX = 2;
+const CLOUD_BLEED = 1.22;
+const CLOUD_FALLBACK_RATIO = 0.6;
 
 const MODELS = [
   { name: "ChatGPT", file: "openai.svg" },
@@ -54,6 +56,7 @@ export function mount(stage) {
 
   const frame = stage.closest(".app-frame");
   const centerSlot = stage.querySelector(".instant-center");
+  const instantStage = stage.querySelector(".instant-stage");
   let bgHost = null;
   let fx = null;
   if (frame) {
@@ -65,18 +68,39 @@ export function mount(stage) {
   }
 
   // Offset-based alignment ignores the stage route-transition transform.
-  const syncCloudCenter = () => {
-    if (!bgHost || !frame || !centerSlot) return;
-    if (!centerSlot.offsetHeight) {
-      bgHost.style.setProperty("--cloud-auto-y", "0px");
-      return;
-    }
+  const offsetInFrame = (el) => {
+    let left = 0;
     let top = 0;
-    for (let el = centerSlot; el && el !== frame; el = el.offsetParent) {
-      top += el.offsetTop;
+    for (let node = el; node && node !== frame; node = node.offsetParent) {
+      left += node.offsetLeft;
+      top += node.offsetTop;
     }
-    const offsetY = Math.round(top + centerSlot.offsetHeight / 2 - frame.clientHeight / 2);
-    bgHost.style.setProperty("--cloud-auto-y", `${offsetY}px`);
+    return { left, top };
+  };
+
+  const syncCloudCenter = () => {
+    if (!bgHost || !frame) return;
+    let cx = frame.clientWidth / 2;
+    let cy = frame.clientHeight / 2;
+    let base = Math.min(frame.clientWidth, frame.clientHeight) * CLOUD_FALLBACK_RATIO;
+
+    if (centerSlot && centerSlot.offsetHeight > 0 && centerSlot.offsetWidth > 0) {
+      const pos = offsetInFrame(centerSlot);
+      cx = pos.left + centerSlot.offsetWidth / 2;
+      cy = pos.top + centerSlot.offsetHeight / 2 - stage.scrollTop;
+      base = Math.min(centerSlot.offsetWidth, centerSlot.offsetHeight);
+    } else if (instantStage) {
+      const headerBottom = stage.offsetTop;
+      const stageTop = offsetInFrame(instantStage).top - stage.scrollTop;
+      const availH = Math.max(0, stageTop - headerBottom);
+      cy = headerBottom + availH / 2;
+      base = Math.min(frame.clientWidth, availH);
+    }
+
+    const size = Math.max(0, Math.round(base * CLOUD_BLEED));
+    bgHost.style.setProperty("--cloud-size", `${size}px`);
+    bgHost.style.setProperty("--cloud-left", `${Math.round(cx - size / 2)}px`);
+    bgHost.style.setProperty("--cloud-top", `${Math.round(cy - size / 2)}px`);
   };
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -272,7 +296,9 @@ export function mount(stage) {
 
   const resizeObserver = new ResizeObserver(syncLayout);
   resizeObserver.observe(stage);
+  if (centerSlot) resizeObserver.observe(centerSlot);
 
+  stage.addEventListener("scroll", syncCloudCenter, { passive: true });
   pill.addEventListener("click", onClick);
   pill.addEventListener("wheel", onWheel, { passive: false });
   pill.addEventListener("pointerenter", onPointerEnter, { passive: true });
@@ -292,6 +318,7 @@ export function mount(stage) {
     clearTimeout(cleanupTimer);
     clearTimeout(squishTimer);
     resizeObserver.disconnect();
+    stage.removeEventListener("scroll", syncCloudCenter);
     pill.removeEventListener("click", onClick);
     pill.removeEventListener("wheel", onWheel);
     pill.removeEventListener("pointerenter", onPointerEnter);

@@ -22,7 +22,7 @@ html.click-guard {
 body {
   background-color: var(--bg-outside, #ffffff);
   font-family: var(--font-geist);
-  padding: 16px;
+  padding: clamp(8px, 1.5dvh, 16px);
   display: flex;
   flex-direction: column;
 }
@@ -34,7 +34,7 @@ body {
   min-height: 0;
   background: var(--bg-canvas, #ffffff);
   border: 2.5px solid var(--border-frame, #000000);
-  border-radius: 42px;
+  border-radius: clamp(24px, 3.8vmin, 42px);
   position: relative;
   overflow: hidden;
   isolation: isolate;
@@ -52,19 +52,19 @@ body {
   align-items: center;
   gap: 16px;
   width: 100%;
-  padding: 40px 48px 0 48px;
+  padding: clamp(14px, 3.6dvh, 40px) clamp(20px, 3.4vw, 48px) 0;
 }
 
 .header-pill {
   grid-column: 2;
   background: var(--badge-bg, #0d0d0d);
   border-radius: 32px;
-  padding: 8px 10px 8px 20px;
+  padding: clamp(5px, 0.8dvh, 8px) clamp(8px, 1dvh, 10px) clamp(5px, 0.8dvh, 8px) clamp(14px, 2dvh, 20px);
   display: inline-flex;
   align-items: center;
-  gap: 18px;
+  gap: clamp(12px, 1.8dvh, 18px);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
-  min-height: 56px;
+  min-height: clamp(44px, 6.4dvh, 56px);
 }
 
 .pill-logo-link {
@@ -74,7 +74,7 @@ body {
 }
 
 .pill-logo {
-  height: 42px;
+  height: clamp(28px, 4.6dvh, 42px);
   width: auto;
   display: block;
 }
@@ -84,9 +84,9 @@ body {
   color: #1b1b1b;
   border: none;
   border-radius: 32px;
-  padding: 10px 22px;
+  padding: clamp(7px, 1.1dvh, 10px) clamp(16px, 2vw, 22px);
   font-family: var(--font-geist, sans-serif);
-  font-size: 16px;
+  font-size: clamp(14px, 1.8dvh, 16px);
   font-weight: 700;
   text-decoration: none;
   white-space: nowrap;
@@ -224,9 +224,12 @@ body {
   flex: 1;
   min-height: 0;
   width: 100%;
+  container-type: size;
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
   display: flex;
   flex-direction: column;
   transition: opacity 0.14s ease, transform 0.14s ease;
@@ -243,7 +246,7 @@ body {
   width: 100%;
   min-height: 100%;
   flex: 1 0 auto;
-  padding: 24px 48px 32px 48px;
+  padding: clamp(10px, 2.4dvh, 24px) clamp(20px, 3.4vw, 48px) clamp(12px, 3.2dvh, 32px);
   display: flex;
   flex-direction: column;
 }
