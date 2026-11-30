@@ -1,15 +1,12 @@
 .screen2-bg {
-  --cloud-size: 0px;
-  --cloud-left: 0px;
-  --cloud-top: 0px;
+  --cloud-scale: 0.6;
   --cloud-x: 0px;
   --cloud-y: 0px;
+  --cloud-auto-y: 0px;
   position: absolute;
-  left: 0;
-  top: 0;
-  width: var(--cloud-size);
-  height: var(--cloud-size);
-  transform: translate3d(calc(var(--cloud-left) + var(--cloud-x)), calc(var(--cloud-top) + var(--cloud-y)), 0);
+  inset: 0;
+  transform: translate(var(--cloud-x), calc(var(--cloud-auto-y) + var(--cloud-y))) scale(var(--cloud-scale));
+  transform-origin: center;
   z-index: 0;
   pointer-events: none;
 }
