@@ -5,8 +5,9 @@ const TAU = Math.PI * 2;
 const HALF_PI = Math.PI / 2;
 const DEG_TO_RAD = Math.PI / 180;
 const MOBILE_BP = 768;
+const DPR_CAP = 1.5;
 
-const SLOT_COUNT = 36;
+const SLOT_COUNT = 24;
 const HALF_SLOTS = SLOT_COUNT / 2;
 const NODE_SPACING_RATIO = 2.5;
 const CLOUD_LAYOUT_SIZE = 640;
@@ -19,6 +20,17 @@ const MAX_HIDE_VIS_RAD = 84 * DEG_TO_RAD;
 const FULL_VIS_SHARE = 0.68;
 
 const ECHO_RING_RATIO = 1.085;
+const ECHO_RING_ALPHA = 0.032;
+const OUTER_RING_ALPHA = 0.1;
+const GLINT_TAIL_SPAN_RAD = 48 * DEG_TO_RAD;
+const GLINT_HEAD_SPAN_RAD = 18 * DEG_TO_RAD;
+const GLINT_HEAD_OFFSET_RAD = 15 * DEG_TO_RAD;
+const GLINT_TAIL_ALPHA = 0.24;
+const GLINT_HEAD_ALPHA = 0.72;
+const BOTTOM_FADE_START = 0.8;
+const BOTTOM_FADE_MID_ALPHA = 0.62;
+const KNOCKOUT_TEX_SIZE = 64;
+const KNOCKOUT_SCALE = 1.76;
 
 const SPOKE_ANGLES_DEG = [-105, -70, -35, 0, 35, 70, 105];
 const SPOKE_ANGLES_RAD = SPOKE_ANGLES_DEG.map((deg) => deg * DEG_TO_RAD);
@@ -44,18 +56,22 @@ const PULSE_TAIL_SPAN = 0.24;
 const PULSE_TAIL_STEPS = 5;
 const PULSE_TAIL_ALPHA = 0.34;
 const PULSE_HEAD_ALPHA = 0.56;
+const PULSE_HEAD_R = 1.7;
 
 const BASE_SPEED_SLOTS = 0.32;
-const OUTER_ARC_DEG_PER_SEC = 14;
-const OUTER_HEAD_OFFSET_DEG = 15;
+const OUTER_ARC_RAD_PER_SEC = 14 * DEG_TO_RAD;
 const SPEED_DAMP = 7;
 const MAX_DT = 0.05;
+const DT_SMOOTH = 0.28;
+const CLOUD_TICK_INTERVAL = 1 / 30;
+const CLOUD_BUDGET_MS = 14;
 
 const INTERACT_VIS_MIN = 0.15;
 const MASK_VIS_GAIN = 3.5;
 const BASE_NODE_SCALE = 0.78;
 const DEPTH_NODE_SCALE = 0.22;
-const ACTIVE_NODE_BOOST = 0.09;
+const ACTIVE_NODE_BOOST = 0.12;
+const ACTIVE_BLEND_DAMP = 10;
 const DEPTH_MIN_OPACITY = 0.42;
 const DEPTH_CURVE_EXP = 0.82;
 
@@ -88,12 +104,32 @@ function quadPoint(ax, ay, cx, cy, bx, by, t, out) {
   return out;
 }
 
+function createKnockoutStamp() {
+  const c = document.createElement("canvas");
+  c.width = KNOCKOUT_TEX_SIZE;
+  c.height = KNOCKOUT_TEX_SIZE;
+  const g = c.getContext("2d");
+  if (!g) return c;
+  const half = KNOCKOUT_TEX_SIZE * 0.5;
+  const grad = g.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0, "rgba(0,0,0,1)");
+  grad.addColorStop(0.58, "rgba(0,0,0,1)");
+  grad.addColorStop(0.74, "rgba(0,0,0,0.92)");
+  grad.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, KNOCKOUT_TEX_SIZE, KNOCKOUT_TEX_SIZE);
+  return c;
+}
+
 function createSlot(index) {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "orbit-node";
   btn.dataset.cursor = "pointer";
   btn.dataset.slot = String(index);
+  btn.style.visibility = "hidden";
+  btn.style.pointerEvents = "none";
+  btn.tabIndex = -1;
 
   const img = document.createElement("img");
   img.className = "orbit-node__icon";
@@ -106,29 +142,32 @@ function createSlot(index) {
   fallback.className = "orbit-node__fallback";
   fallback.setAttribute("aria-hidden", "true");
 
-  const wrap = document.createElement("span");
-  wrap.className = "orbit-node__wrap";
-  wrap.append(img, fallback);
-  btn.append(wrap);
-  return { index, btn, wrap, img, fallback, k: null, modelIndex: -1, angle: 0, vis: 0 };
+  btn.append(img, fallback);
+  return {
+    index,
+    btn,
+    img,
+    fallback,
+    k: null,
+    modelIndex: -1,
+    angle: 0,
+    vis: 0,
+    x: 0,
+    y: 0,
+    scale: BASE_NODE_SCALE,
+    activeBlend: 0,
+    wasVisible: false,
+    wasInteractive: false,
+    wasActive: false
+  };
 }
 
 export function mount(stage) {
   const rig = stage.querySelector(".orbit-rig");
   const cloudHost = stage.querySelector(".orbit-cloud-host");
   const track = stage.querySelector(".orbit-track");
-  const ringsSvg = stage.querySelector(".orbit-rings");
-  const echoRing = stage.querySelector(".orbit-ring--echo");
-  const outerRing = stage.querySelector(".orbit-ring--outer");
-  const outerTail = stage.querySelector(".orbit-glint--tail");
-  const outerHead = stage.querySelector(".orbit-glint--head");
-  const spokeFade = stage.querySelector("#orbit-spoke-fade");
-  const spokeMask = stage.querySelector("#orbit-spoke-mask");
-  const spokeMaskRect = spokeMask ? spokeMask.querySelector("rect") : null;
-  const spokePaths = Array.from(stage.querySelectorAll(".orbit-spoke"));
-  const conduitPath = stage.querySelector(".orbit-conduit");
-  const pulseTail = stage.querySelector(".orbit-pulse-tail");
-  const pulseHead = stage.querySelector(".orbit-pulse-head");
+  const ringsCanvas = stage.querySelector(".orbit-rings");
+  const ringsCtx = ringsCanvas ? ringsCanvas.getContext("2d") : null;
   const footer = stage.querySelector(".orbit-footer");
   const brandBox = stage.querySelector(".orbit-brand");
   const brandSlots = brandBox ? Array.from(brandBox.querySelectorAll(".orbit-brand__slot")) : [];
@@ -139,7 +178,8 @@ export function mount(stage) {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
 
-  const fx = cloudHost ? mountScreen2Cloud(cloudHost) : null;
+  const fx = cloudHost ? mountScreen2Cloud(cloudHost, { externalTick: true }) : null;
+  const knockoutStamp = createKnockoutStamp();
 
   for (const model of MODELS) {
     const pre = new Image();
@@ -174,6 +214,16 @@ export function mount(stage) {
   let frontSlot = 0;
   let shownModelIndex = 0;
   let destroyed = false;
+
+  for (const slotEl of brandSlots) {
+    slotEl.addEventListener(
+      "animationend",
+      () => {
+        slotEl.classList.remove("is-exit-up", "is-enter-up");
+      },
+      { signal }
+    );
+  }
 
   const applyBrandWidth = (modelIdx) => {
     if (widths[modelIdx] > 0) {
@@ -225,16 +275,26 @@ export function mount(stage) {
       return;
     }
 
+    const needsRestart = incoming.classList.contains("is-exit-up") || incoming.classList.contains("is-enter-up");
     outgoing.classList.remove("is-current", "is-enter-up", "is-exit-up");
     incoming.classList.remove("is-current", "is-exit-up", "is-enter-up");
     incoming.textContent = name;
-    void incoming.offsetWidth;
 
     outgoing.classList.add("is-exit-up");
     outgoing.setAttribute("aria-hidden", "true");
-    incoming.classList.add("is-current", "is-enter-up");
+    incoming.classList.add("is-current");
     incoming.removeAttribute("aria-hidden");
     frontSlot = nextIdx;
+
+    if (needsRestart) {
+      requestAnimationFrame(() => {
+        if (!destroyed && incoming.classList.contains("is-current")) {
+          incoming.classList.add("is-enter-up");
+        }
+      });
+    } else {
+      incoming.classList.add("is-enter-up");
+    }
   };
 
   const slots = [];
@@ -259,38 +319,50 @@ export function mount(stage) {
     slot.img.src = `${LOGO_BASE}${model.file}`;
   };
 
-  const spokes = spokePaths.map((path, i) => ({
-    path,
+  const spokes = SPOKE_ANGLES_RAD.map((ang) => ({
     x2: 0,
     y2: 0,
     len: 1,
     nx: 1,
     ny: 0,
-    anchorAngle: SPOKE_ANGLES_RAD[i] || 0,
+    anchorAngle: ang,
     bow: 0,
     bowVel: 0,
-    glow: 0
+    glow: 0,
+    qx: 0,
+    qy: 0
   }));
 
   const pulsePt = { x: 0, y: 0 };
 
+  let rigLeft = 0;
+  let rigTop = 0;
   let rigW = 0;
+  let rigH = 0;
+  let ringsDpr = 1;
+  let cachedNodeSize = 56;
   let orbitR = 650;
   let orbitCy = 780;
   let orbOffsetY = -430;
+  let orbMaskR = 240;
+  let orbFadeGrad = null;
+  let bottomFadeGrad = null;
   let fullVisRad = 56 * DEG_TO_RAD;
   let hideVisRad = 84 * DEG_TO_RAD;
   let slotStepRad = TAU / SLOT_COUNT;
 
   let phase = 0;
   let speed = BASE_SPEED_SLOTS;
-  let outerArcDeg = 0;
+  let outerArcRad = 0;
   let autoK = 0;
   let hoveredK = null;
   let lockedK = null;
   let hoverTimer = 0;
   let lockTimer = 0;
 
+  let ptrClientX = 0;
+  let ptrClientY = 0;
+  let ptrDirty = false;
   let ptrStageX = 0;
   let ptrStageY = 0;
   let ptrInside = false;
@@ -300,12 +372,26 @@ export function mount(stage) {
   let conduitVis = 0;
   let conduitFade = 1;
   let conduitCrossfade = false;
+  let conduitEx = 0;
+  let conduitEy = 0;
+  let conduitQx = 0;
+  let conduitQy = 0;
+  let conduitStrength = 0;
   let pulseClock = 0;
 
   let raf = 0;
   let lastNow = 0;
+  let smoothDt = 1 / 60;
+  let cloudAccum = 0;
+  let lastFrameCost = 0;
   let visible = !document.hidden;
   let intersecting = true;
+
+  const refreshRigRect = () => {
+    const rect = rig.getBoundingClientRect();
+    rigLeft = rect.left;
+    rigTop = rect.top;
+  };
 
   const resolveActiveK = () => {
     if (lockedK !== null) return lockedK;
@@ -373,15 +459,9 @@ export function mount(stage) {
         sp.glow += (targetGlow - sp.glow) * glowStep;
       }
 
-      const mx = sp.x2 * 0.5;
-      const my = (orbOffsetY + sp.y2) * 0.5;
-      const qx = mx + sp.nx * sp.bow;
-      const qy = my + sp.ny * sp.bow;
-      sp.path.setAttribute("d", `M 0 ${orbOffsetY.toFixed(1)} Q ${qx.toFixed(1)} ${qy.toFixed(1)} ${sp.x2.toFixed(1)} ${sp.y2.toFixed(1)}`);
-      sp.path.style.strokeOpacity = (SPOKE_BASE_ALPHA + sp.glow * SPOKE_GLOW_ALPHA).toFixed(3);
+      sp.qx = sp.x2 * 0.5 + sp.nx * sp.bow;
+      sp.qy = (orbOffsetY + sp.y2) * 0.5 + sp.ny * sp.bow;
     }
-
-    if (!conduitPath) return;
 
     const targetAng = activeSlot ? activeSlot.angle : 0;
     const targetVis = activeSlot ? activeSlot.vis : 0;
@@ -410,53 +490,131 @@ export function mount(stage) {
       conduitVis += (targetVis - conduitVis) * (1 - Math.exp(-CONDUIT_TRACK_DAMP * dt));
     }
 
-    const ex = Math.sin(conduitAng) * orbitR;
-    const ey = -Math.cos(conduitAng) * orbitR;
-    const dx = ex;
-    const dy = ey - orbOffsetY;
+    conduitEx = Math.sin(conduitAng) * orbitR;
+    conduitEy = -Math.cos(conduitAng) * orbitR;
+    const dx = conduitEx;
+    const dy = conduitEy - orbOffsetY;
     const cLen = Math.hypot(dx, dy) || 1;
     const cNx = -dy / cLen;
     const cNy = dx / cLen;
     const curve = -Math.sin(conduitAng) * CONDUIT_CURVE_PX;
-    const cqx = ex * 0.5 + cNx * curve;
-    const cqy = (orbOffsetY + ey) * 0.5 + cNy * curve;
+    conduitQx = conduitEx * 0.5 + cNx * curve;
+    conduitQy = (orbOffsetY + conduitEy) * 0.5 + cNy * curve;
+    conduitStrength = conduitVis * conduitFade;
 
-    conduitPath.setAttribute("d", `M ${ex.toFixed(1)} ${ey.toFixed(1)} Q ${cqx.toFixed(1)} ${cqy.toFixed(1)} 0 ${orbOffsetY.toFixed(1)}`);
-    const conduitStrength = conduitVis * conduitFade;
-    conduitPath.style.strokeOpacity = (CONDUIT_ALPHA * conduitStrength).toFixed(3);
+    if (!staticMode && dt > 0 && conduitStrength >= 0.12) {
+      pulseClock = (pulseClock + dt) % PULSE_CYCLE_SEC;
+    }
+  };
 
-    if (!pulseTail || !pulseHead) return;
-    if (staticMode || conduitStrength < 0.12) {
-      pulseTail.style.strokeOpacity = "0";
-      pulseHead.style.opacity = "0";
-      return;
+  const drawRings = (staticMode) => {
+    if (!ringsCtx || !rigW || !rigH) return;
+    const cx = rigW * 0.5;
+    ringsCtx.setTransform(ringsDpr, 0, 0, ringsDpr, 0, 0);
+    ringsCtx.clearRect(0, 0, rigW, rigH);
+    ringsCtx.save();
+    ringsCtx.translate(cx, orbitCy);
+
+    ringsCtx.lineWidth = 1;
+    ringsCtx.lineCap = "butt";
+    for (let i = 0; i < spokes.length; i++) {
+      const sp = spokes[i];
+      const alpha = SPOKE_BASE_ALPHA + sp.glow * SPOKE_GLOW_ALPHA;
+      ringsCtx.strokeStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
+      ringsCtx.beginPath();
+      ringsCtx.moveTo(0, orbOffsetY);
+      ringsCtx.quadraticCurveTo(sp.qx, sp.qy, sp.x2, sp.y2);
+      ringsCtx.stroke();
     }
 
-    if (dt > 0) pulseClock = (pulseClock + dt) % PULSE_CYCLE_SEC;
-    const activeDur = PULSE_CYCLE_SEC * PULSE_ACTIVE_SHARE;
-    if (pulseClock >= activeDur) {
-      pulseTail.style.strokeOpacity = "0";
-      pulseHead.style.opacity = "0";
-      return;
+    if (conduitStrength > 0.01) {
+      ringsCtx.lineWidth = 1.1;
+      ringsCtx.lineCap = "round";
+      ringsCtx.strokeStyle = `rgba(255,255,255,${(CONDUIT_ALPHA * conduitStrength).toFixed(3)})`;
+      ringsCtx.beginPath();
+      ringsCtx.moveTo(conduitEx, conduitEy);
+      ringsCtx.quadraticCurveTo(conduitQx, conduitQy, 0, orbOffsetY);
+      ringsCtx.stroke();
+
+      const activeDur = PULSE_CYCLE_SEC * PULSE_ACTIVE_SHARE;
+      if (!staticMode && conduitStrength >= 0.12 && pulseClock < activeDur) {
+        const p = pulseClock / activeDur;
+        const uHead = p * p * (3 - 2 * p);
+        const uTail = Math.max(0, uHead - PULSE_TAIL_SPAN * Math.sin(Math.PI * p));
+        const env = Math.sin(Math.PI * p) * conduitStrength;
+
+        ringsCtx.lineWidth = 1.45;
+        ringsCtx.strokeStyle = `rgba(255,255,255,${(PULSE_TAIL_ALPHA * env).toFixed(3)})`;
+        ringsCtx.beginPath();
+        for (let s = 0; s <= PULSE_TAIL_STEPS; s++) {
+          const t = uTail + ((uHead - uTail) * s) / PULSE_TAIL_STEPS;
+          quadPoint(conduitEx, conduitEy, conduitQx, conduitQy, 0, orbOffsetY, t, pulsePt);
+          if (s === 0) ringsCtx.moveTo(pulsePt.x, pulsePt.y);
+          else ringsCtx.lineTo(pulsePt.x, pulsePt.y);
+        }
+        ringsCtx.stroke();
+
+        ringsCtx.fillStyle = `rgba(255,255,255,${(PULSE_HEAD_ALPHA * env).toFixed(3)})`;
+        ringsCtx.beginPath();
+        ringsCtx.arc(pulsePt.x, pulsePt.y, PULSE_HEAD_R, 0, TAU);
+        ringsCtx.fill();
+      }
     }
 
-    const p = pulseClock / activeDur;
-    const uHead = p * p * (3 - 2 * p);
-    const uTail = Math.max(0, uHead - PULSE_TAIL_SPAN * Math.sin(Math.PI * p));
-    const env = Math.sin(Math.PI * p) * conduitStrength;
-
-    let tailD = "";
-    for (let s = 0; s <= PULSE_TAIL_STEPS; s++) {
-      const t = uTail + ((uHead - uTail) * s) / PULSE_TAIL_STEPS;
-      quadPoint(ex, ey, cqx, cqy, 0, orbOffsetY, t, pulsePt);
-      tailD += (s === 0 ? "M " : " L ") + pulsePt.x.toFixed(1) + " " + pulsePt.y.toFixed(1);
+    if (orbFadeGrad) {
+      ringsCtx.globalCompositeOperation = "destination-out";
+      ringsCtx.fillStyle = orbFadeGrad;
+      ringsCtx.fillRect(-orbMaskR, orbOffsetY - orbMaskR, orbMaskR * 2, orbMaskR * 2);
+      ringsCtx.globalCompositeOperation = "source-over";
     }
-    pulseTail.setAttribute("d", tailD);
-    pulseTail.style.strokeOpacity = (PULSE_TAIL_ALPHA * env).toFixed(3);
 
-    pulseHead.setAttribute("cx", pulsePt.x.toFixed(1));
-    pulseHead.setAttribute("cy", pulsePt.y.toFixed(1));
-    pulseHead.style.opacity = (PULSE_HEAD_ALPHA * env).toFixed(3);
+    if (rigW > MOBILE_BP) {
+      ringsCtx.lineWidth = 1;
+      ringsCtx.strokeStyle = `rgba(255,255,255,${ECHO_RING_ALPHA})`;
+      ringsCtx.beginPath();
+      ringsCtx.arc(0, 0, orbitR * ECHO_RING_RATIO, 0, TAU);
+      ringsCtx.stroke();
+    }
+
+    ringsCtx.lineWidth = 1;
+    ringsCtx.strokeStyle = `rgba(255,255,255,${OUTER_RING_ALPHA})`;
+    ringsCtx.beginPath();
+    ringsCtx.arc(0, 0, orbitR, 0, TAU);
+    ringsCtx.stroke();
+
+    ringsCtx.lineCap = "round";
+    for (let k = 0; k < 2; k++) {
+      const base = outerArcRad + k * Math.PI;
+      ringsCtx.lineWidth = 1.5;
+      ringsCtx.strokeStyle = `rgba(255,255,255,${GLINT_TAIL_ALPHA})`;
+      ringsCtx.beginPath();
+      ringsCtx.arc(0, 0, orbitR, base, base + GLINT_TAIL_SPAN_RAD);
+      ringsCtx.stroke();
+
+      ringsCtx.lineWidth = 1.75;
+      ringsCtx.strokeStyle = `rgba(255,255,255,${GLINT_HEAD_ALPHA})`;
+      ringsCtx.beginPath();
+      ringsCtx.arc(0, 0, orbitR, base + GLINT_HEAD_OFFSET_RAD, base + GLINT_HEAD_OFFSET_RAD + GLINT_HEAD_SPAN_RAD);
+      ringsCtx.stroke();
+    }
+
+    ringsCtx.globalCompositeOperation = "destination-out";
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      const slot = slots[i];
+      if (!slot.wasVisible) continue;
+      const d = cachedNodeSize * KNOCKOUT_SCALE * slot.scale;
+      ringsCtx.globalAlpha = clamp(slot.vis * MASK_VIS_GAIN, 0, 1);
+      ringsCtx.drawImage(knockoutStamp, slot.x - d * 0.5, slot.y - d * 0.5, d, d);
+    }
+    ringsCtx.globalAlpha = 1;
+
+    if (bottomFadeGrad) {
+      const fadeTop = rigH * BOTTOM_FADE_START - orbitCy;
+      ringsCtx.fillStyle = bottomFadeGrad;
+      ringsCtx.fillRect(-cx, fadeTop, rigW, rigH * (1 - BOTTOM_FADE_START) + 2);
+    }
+
+    ringsCtx.restore();
   };
 
   const paint = (dt) => {
@@ -464,14 +622,24 @@ export function mount(stage) {
     const isPausedByInput = hoveredK !== null || lockedK !== null;
     const targetSpeed = staticMode || isPausedByInput ? 0 : BASE_SPEED_SLOTS;
 
+    if (ptrDirty) {
+      ptrDirty = false;
+      const rx = ptrClientX - rigLeft;
+      const ry = ptrClientY - rigTop;
+      ptrInside = rx >= 0 && rx <= rigW && ry >= 0 && ry <= rigH;
+      ptrStageX = rx;
+      ptrStageY = ry;
+    }
+
     if (dt > 0 && !staticMode) {
       speed += (targetSpeed - speed) * (1 - Math.exp(-SPEED_DAMP * dt));
       phase += speed * dt;
-      outerArcDeg = (outerArcDeg + OUTER_ARC_DEG_PER_SEC * dt) % 360;
+      outerArcRad = (outerArcRad + OUTER_ARC_RAD_PER_SEC * dt) % TAU;
     }
 
     const activeK = resolveActiveK();
     const visSpan = Math.max(0.05, hideVisRad - fullVisRad);
+    const activeStep = dt > 0 ? 1 - Math.exp(-ACTIVE_BLEND_DAMP * dt) : 1;
     let activeModelIdx = modIndex(activeK, MODELS.length);
     let activeSlot = null;
 
@@ -492,42 +660,71 @@ export function mount(stage) {
         vis = t * t * (3 - 2 * t);
       }
 
+      slot.angle = angle;
+      slot.vis = vis;
+
+      const isVisible = vis > 0.005;
+      if (!isVisible) {
+        if (slot.wasVisible) {
+          slot.btn.style.visibility = "hidden";
+          slot.btn.classList.remove("is-visible", "is-active");
+          slot.btn.style.pointerEvents = "none";
+          slot.btn.tabIndex = -1;
+          slot.wasVisible = false;
+          slot.wasInteractive = false;
+          slot.wasActive = false;
+          slot.activeBlend = 0;
+        }
+        continue;
+      }
+
+      if (!slot.wasVisible) {
+        slot.btn.style.visibility = "visible";
+        slot.btn.classList.add("is-visible");
+        slot.wasVisible = true;
+      }
+
       const isActive = k === activeK && vis >= INTERACT_VIS_MIN;
       if (isActive) {
         activeModelIdx = slot.modelIndex;
         activeSlot = slot;
       }
 
-      slot.angle = angle;
-      slot.vis = vis;
+      const targetBlend = isActive ? 1 : 0;
+      slot.activeBlend = staticMode || dt <= 0
+        ? targetBlend
+        : slot.activeBlend + (targetBlend - slot.activeBlend) * activeStep;
 
       const focusCos = absA < hideVisRad ? Math.cos((absA / hideVisRad) * HALF_PI) : 0;
       const depthCurve = Math.pow(Math.max(0, focusCos), DEPTH_CURVE_EXP);
       const depthOpacity = DEPTH_MIN_OPACITY + (1 - DEPTH_MIN_OPACITY) * depthCurve;
-      const finalOpacity = vis * (isActive ? 1 : depthOpacity);
+      const finalOpacity = vis * (depthOpacity + (1 - depthOpacity) * slot.activeBlend);
 
       const x = Math.sin(angle) * orbitR;
       const y = -Math.cos(angle) * orbitR;
-      const scale = BASE_NODE_SCALE + DEPTH_NODE_SCALE * depthCurve * vis + (isActive ? ACTIVE_NODE_BOOST : 0);
+      const scale = BASE_NODE_SCALE + DEPTH_NODE_SCALE * depthCurve * vis + ACTIVE_NODE_BOOST * slot.activeBlend;
+
+      slot.x = x;
+      slot.y = y;
+      slot.scale = scale;
 
       slot.btn.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(3)})`;
-      slot.btn.style.visibility = vis > 0.005 ? "visible" : "hidden";
-      slot.btn.style.setProperty("--mask-vis", clamp(vis * MASK_VIS_GAIN, 0, 1).toFixed(3));
-      slot.wrap.style.opacity = finalOpacity.toFixed(3);
-      const interactive = vis >= INTERACT_VIS_MIN;
-      slot.btn.style.pointerEvents = interactive ? "auto" : "none";
-      slot.btn.tabIndex = interactive ? 0 : -1;
-      slot.btn.classList.toggle("is-active", isActive);
-    }
+      slot.btn.style.opacity = finalOpacity.toFixed(3);
 
-    if (outerTail) {
-      outerTail.style.strokeDashoffset = (-outerArcDeg).toFixed(2);
-    }
-    if (outerHead) {
-      outerHead.style.strokeDashoffset = (-(outerArcDeg + OUTER_HEAD_OFFSET_DEG)).toFixed(2);
+      const interactive = vis >= INTERACT_VIS_MIN;
+      if (interactive !== slot.wasInteractive) {
+        slot.wasInteractive = interactive;
+        slot.btn.style.pointerEvents = interactive ? "auto" : "none";
+        slot.btn.tabIndex = interactive ? 0 : -1;
+      }
+      if (isActive !== slot.wasActive) {
+        slot.wasActive = isActive;
+        slot.btn.classList.toggle("is-active", isActive);
+      }
     }
 
     updateStrings(dt, staticMode, activeSlot);
+    drawRings(staticMode);
     setBrandName(activeModelIdx);
   };
 
@@ -543,15 +740,34 @@ export function mount(stage) {
       raf = 0;
       return;
     }
-    const dt = lastNow ? Math.min(MAX_DT, (now - lastNow) / 1000) : 1 / 60;
+    const rawDt = lastNow ? Math.min(MAX_DT, (now - lastNow) / 1000) : 1 / 60;
     lastNow = now;
-    paint(dt);
+    smoothDt += (rawDt - smoothDt) * DT_SMOOTH;
+
+    const t0 = performance.now();
+    paint(smoothDt);
+
+    if (fx) {
+      cloudAccum += rawDt;
+      if (cloudAccum >= CLOUD_TICK_INTERVAL) {
+        if (lastFrameCost < CLOUD_BUDGET_MS) {
+          fx.step(cloudAccum);
+          cloudAccum = 0;
+        } else {
+          cloudAccum = Math.min(cloudAccum, MAX_DT);
+        }
+      }
+    }
+
+    lastFrameCost = performance.now() - t0;
     raf = requestAnimationFrame(tick);
   };
 
   const startLoop = () => {
     if (raf || destroyed || !visible || !intersecting || reducedMotion.matches) return;
     lastNow = 0;
+    cloudAccum = 0;
+    lastFrameCost = 0;
     raf = requestAnimationFrame(tick);
   };
 
@@ -623,20 +839,20 @@ export function mount(stage) {
 
   const onPointerMove = (e) => {
     if (e.pointerType && e.pointerType !== "mouse") return;
-    const rect = rig.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const rx = e.clientX - rect.left;
-    const ry = e.clientY - rect.top;
-    ptrInside = rx >= 0 && rx <= rect.width && ry >= 0 && ry <= rect.height;
-    ptrStageX = rx;
-    ptrStageY = ry;
+    ptrClientX = e.clientX;
+    ptrClientY = e.clientY;
+    ptrDirty = true;
   };
 
   const onPointerLeave = () => {
     ptrInside = false;
+    ptrDirty = false;
   };
 
   window.addEventListener("pointermove", onPointerMove, { passive: true, signal });
+  window.addEventListener("resize", refreshRigRect, { passive: true, signal });
+  stage.addEventListener("scroll", refreshRigRect, { passive: true, signal });
+  stage.addEventListener("transitionend", refreshRigRect, { passive: true, signal });
   document.documentElement.addEventListener("pointerleave", onPointerLeave, { passive: true, signal });
   window.addEventListener("blur", onPointerLeave, { passive: true, signal });
 
@@ -646,58 +862,57 @@ export function mount(stage) {
     if (!w || !h) return;
 
     rigW = w;
-    const nodeSize = parseFloat(getComputedStyle(rig).getPropertyValue("--node-size")) || 56;
-    const cx = w * 0.5;
-    const yTop = Math.max(nodeSize * 0.56 + 10, Math.round(h * APEX_Y_RATIO));
+    rigH = h;
+    refreshRigRect();
+
+    cachedNodeSize = parseFloat(getComputedStyle(rig).getPropertyValue("--node-size")) || 56;
+    const yTop = Math.max(cachedNodeSize * 0.56 + 10, Math.round(h * APEX_Y_RATIO));
     const halfChord = Math.max(90, w * SIDE_CHORD_RATIO);
     const drop = Math.max(110, Math.min(h - yTop, halfChord * MAX_DROP_CHORD_RATIO));
 
     orbitR = (halfChord * halfChord + drop * drop) / (2 * drop);
     orbitCy = yTop + orbitR;
-    const maxSafeX = Math.max(60, w * 0.5 - nodeSize * 0.58);
+    const maxSafeX = Math.max(60, w * 0.5 - cachedNodeSize * 0.58);
     const thetaEdge = Math.asin(Math.min(0.99, maxSafeX / orbitR));
     hideVisRad = Math.min(MAX_HIDE_VIS_RAD, thetaEdge + EDGE_VIS_PAD_RAD);
     fullVisRad = hideVisRad * FULL_VIS_SHARE;
     slotStepRad = Math.max(
       (hideVisRad + 0.08) / (HALF_SLOTS - 1),
-      (nodeSize * NODE_SPACING_RATIO) / orbitR
+      (cachedNodeSize * NODE_SPACING_RATIO) / orbitR
     );
 
     const footerH = footer ? footer.offsetHeight : 120;
-    const apexBottom = yTop + nodeSize * 0.52;
+    const apexBottom = yTop + cachedNodeSize * 0.52;
     const openSpace = Math.max(120, h - footerH - apexBottom);
     const cloudCy = Math.round(apexBottom + openSpace * CLOUD_CENTER_RATIO);
     const cloudSize = Math.max(120, Math.min(openSpace * 0.86, w * 0.46));
     orbOffsetY = cloudCy - orbitCy;
+    orbMaskR = Math.max(80, cloudSize * 0.62);
 
     rig.style.setProperty("--orbit-cy", `${orbitCy.toFixed(2)}px`);
     rig.style.setProperty("--orbit-cloud-cy", `${cloudCy}px`);
     rig.style.setProperty("--orbit-cloud-scale", (cloudSize / CLOUD_LAYOUT_SIZE).toFixed(4));
 
-    if (ringsSvg) {
-      ringsSvg.setAttribute("viewBox", `${-cx} ${-orbitCy} ${w} ${h}`);
-    }
-    const echoR = orbitR * ECHO_RING_RATIO;
-    if (echoRing) echoRing.setAttribute("r", echoR.toFixed(2));
-    for (const el of [outerRing, outerTail, outerHead]) {
-      if (el) el.setAttribute("r", orbitR.toFixed(2));
-    }
+    if (ringsCanvas && ringsCtx) {
+      ringsDpr = Math.min(window.devicePixelRatio || 1, DPR_CAP);
+      const cw = Math.max(1, Math.round(w * ringsDpr));
+      const ch = Math.max(1, Math.round(h * ringsDpr));
+      if (ringsCanvas.width !== cw || ringsCanvas.height !== ch) {
+        ringsCanvas.width = cw;
+        ringsCanvas.height = ch;
+      }
 
-    if (spokeMask) {
-      spokeMask.setAttribute("x", String(-cx));
-      spokeMask.setAttribute("y", String(-orbitCy));
-      spokeMask.setAttribute("width", String(w));
-      spokeMask.setAttribute("height", String(h));
-    }
-    if (spokeMaskRect) {
-      spokeMaskRect.setAttribute("x", String(-cx));
-      spokeMaskRect.setAttribute("y", String(-orbitCy));
-      spokeMaskRect.setAttribute("width", String(w));
-      spokeMaskRect.setAttribute("height", String(h));
-    }
-    if (spokeFade) {
-      spokeFade.setAttribute("cy", orbOffsetY.toFixed(2));
-      spokeFade.setAttribute("r", Math.max(80, cloudSize * 0.62).toFixed(2));
+      orbFadeGrad = ringsCtx.createRadialGradient(0, orbOffsetY, 0, 0, orbOffsetY, orbMaskR);
+      orbFadeGrad.addColorStop(0, "rgba(0,0,0,1)");
+      orbFadeGrad.addColorStop(0.56, "rgba(0,0,0,1)");
+      orbFadeGrad.addColorStop(1, "rgba(0,0,0,0)");
+
+      const fadeTop = h * BOTTOM_FADE_START - orbitCy;
+      const fadeBot = h - orbitCy;
+      bottomFadeGrad = ringsCtx.createLinearGradient(0, fadeTop, 0, fadeBot);
+      bottomFadeGrad.addColorStop(0, "rgba(0,0,0,0)");
+      bottomFadeGrad.addColorStop(0.6, `rgba(0,0,0,${BOTTOM_FADE_MID_ALPHA})`);
+      bottomFadeGrad.addColorStop(1, "rgba(0,0,0,1)");
     }
 
     const r2Diff = orbitR * orbitR - orbOffsetY * orbOffsetY;
@@ -770,5 +985,6 @@ export function mount(stage) {
     intersectionObserver.disconnect();
     if (audioCtx) audioCtx.close();
     fx?.destroy();
+    if (ringsCanvas) ringsCanvas.width = 0;
   };
 }

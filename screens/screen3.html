@@ -1,39 +1,8 @@
-<section class="screen screen--orbit">
+<section class="screen screen--orbit" data-cursor="auto">
   <div class="orbit-stage">
     <div class="orbit-rig">
       <div class="orbit-cloud-host" aria-hidden="true"></div>
-      <svg class="orbit-rings" viewBox="-680 -780 1360 680" aria-hidden="true">
-        <defs>
-          <radialGradient id="orbit-spoke-fade" gradientUnits="userSpaceOnUse" cx="0" cy="-430" r="240">
-            <stop offset="0%" stop-color="#000000" />
-            <stop offset="56%" stop-color="#000000" />
-            <stop offset="100%" stop-color="#ffffff" />
-          </radialGradient>
-          <mask id="orbit-spoke-mask" maskUnits="userSpaceOnUse" x="-680" y="-780" width="1360" height="680">
-            <rect x="-680" y="-780" width="1360" height="680" fill="url(#orbit-spoke-fade)" />
-          </mask>
-        </defs>
-        <g class="orbit-arch">
-          <circle class="orbit-ring orbit-ring--echo" cx="0" cy="0" r="705" />
-        </g>
-        <g class="orbit-plane">
-          <g class="orbit-spokes" mask="url(#orbit-spoke-mask)">
-            <path class="orbit-spoke" d="" />
-            <path class="orbit-spoke" d="" />
-            <path class="orbit-spoke" d="" />
-            <path class="orbit-spoke" d="" />
-            <path class="orbit-spoke" d="" />
-            <path class="orbit-spoke" d="" />
-            <path class="orbit-spoke" d="" />
-            <path class="orbit-conduit" d="" />
-            <path class="orbit-pulse-tail" d="" />
-            <circle class="orbit-pulse-head" cx="0" cy="0" r="1.7" />
-          </g>
-          <circle class="orbit-ring orbit-ring--outer" cx="0" cy="0" r="650" />
-          <circle class="orbit-glint orbit-glint--tail" cx="0" cy="0" r="650" pathLength="360" />
-          <circle class="orbit-glint orbit-glint--head" cx="0" cy="0" r="650" pathLength="360" />
-        </g>
-      </svg>
+      <canvas class="orbit-rings" aria-hidden="true"></canvas>
       <div class="orbit-track" role="group" aria-label="Supported AI models"></div>
     </div>
   </div>

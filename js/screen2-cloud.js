@@ -171,7 +171,8 @@ function evalAces(v) {
   return out < 0 ? 0 : out > 1 ? 1 : out;
 }
 
-function createRenderer(host, preset, cloud) {
+function createRenderer(host, preset, cloud, opts = {}) {
+  const externalTick = !!opts.externalTick;
   const motion = Object.assign({ speed: 1, spin: 0.25, yaw: 0, tilt: 0 }, preset.motion);
   const render = Object.assign(
     {
@@ -799,10 +800,9 @@ function createRenderer(host, preset, cloud) {
   }
 
   function start() {
-    if (!raf && playing && visible && intersecting && !reduced) {
-      last = 0;
-      raf = requestAnimationFrame(tick);
-    }
+    if (externalTick || raf || !playing || !visible || !intersecting || reduced) return;
+    last = 0;
+    raf = requestAnimationFrame(tick);
   }
 
   function onVisibility() {
@@ -828,6 +828,12 @@ function createRenderer(host, preset, cloud) {
   start();
 
   return {
+    step(dt) {
+      if (!playing || !visible || !intersecting || reduced || !buf) return;
+      const t0 = performance.now();
+      renderScene(Math.min(MAX_DT, dt));
+      adaptQuality(performance.now() - t0);
+    },
     destroy() {
       playing = false;
       cancelAnimationFrame(raf);
@@ -839,7 +845,7 @@ function createRenderer(host, preset, cloud) {
   };
 }
 
-export function mountScreen2Cloud(host) {
+export function mountScreen2Cloud(host, opts = {}) {
   const controller = new AbortController();
   let disposed = false;
   let renderer = null;
@@ -847,7 +853,7 @@ export function mountScreen2Cloud(host) {
   loadCloudData(controller.signal)
     .then(({ preset, cloud }) => {
       if (disposed || !host.isConnected) return;
-      renderer = createRenderer(host, preset, cloud);
+      renderer = createRenderer(host, preset, cloud, opts);
     })
     .catch((err) => {
       if (err.name !== "AbortError") {
@@ -856,6 +862,9 @@ export function mountScreen2Cloud(host) {
     });
 
   return {
+    step(dt) {
+      renderer?.step(dt);
+    },
     destroy() {
       disposed = true;
       controller.abort();
