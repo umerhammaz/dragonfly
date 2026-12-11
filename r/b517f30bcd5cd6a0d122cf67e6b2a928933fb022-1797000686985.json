@@ -1,0 +1,73 @@
+{
+  "v": 2,
+  "id": "zc_mxj3t85q_0jw1",
+  "sid": "s_mxizkh4n_oip8",
+  "repo": "umerhammaz/dragonfly",
+  "ts": 1797000686985,
+  "sha": "b517f30bcd5cd6a0d122cf67e6b2a928933fb022",
+  "branch": "main",
+  "delivery": "restore",
+  "msgSubj": "Zerocommit.dev — Restore to 66b5ad5",
+  "msgHash": "5b164651d31a7ece",
+  "files": [
+    [
+      "css/screen3.css",
+      "m",
+      "man",
+      1,
+      0
+    ],
+    [
+      "js/screen3.js",
+      "m",
+      "man",
+      1,
+      0
+    ],
+    [
+      "screens/screen3.html",
+      "m",
+      "man",
+      1,
+      0
+    ]
+  ],
+  "sum": {
+    "files": 3,
+    "add": 0,
+    "mod": 3,
+    "del": 0,
+    "src": {
+      "man": 3
+    }
+  },
+  "warn": {
+    "quarantine": 0,
+    "halluc": 0,
+    "secret": 0,
+    "runtime": 0,
+    "override": false
+  },
+  "safety": {
+    "canary": "8/8",
+    "vault": "persistent"
+  },
+  "base": {
+    "gen": 0,
+    "anc": "T",
+    "race": 0
+  },
+  "verify": 1,
+  "ms": 4378,
+  "restore": {
+    "rid": "rst_mxj3t85k_le7s",
+    "fromSha": "f81bc33b84663549b1a49e51cefcee6bd48b33df",
+    "fromTree": "34d0f7d10335742149d606cc19a0cdca040e2bd2",
+    "toSha": "66b5ad5b29aef0b59af59f3e3bea7a2a7b1ae921",
+    "toTree": "24dce33c10484b50bd74e2a077b6dbca852cedc3",
+    "backup": "backup/main-20261211-145120-f81bc33",
+    "isUndo": false,
+    "undoesId": ""
+  },
+  "hash": "899ed28dbf4200a0"
+}
