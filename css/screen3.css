@@ -36,24 +36,6 @@
   z-index: 1;
 }
 
-.orbit-core-glow {
-  position: absolute;
-  left: 50%;
-  top: var(--orbit-cloud-cy);
-  width: min(44cqi, 56cqb);
-  height: min(44cqi, 56cqb);
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    rgba(255, 255, 255, 0.08) 0%,
-    rgba(255, 255, 255, 0.025) 48%,
-    transparent 74%
-  );
-  pointer-events: none;
-  z-index: 0;
-}
-
 /* Supersample the potato-tier canvas by scaling down a fixed square host. */
 .orbit-cloud-host {
   position: absolute;

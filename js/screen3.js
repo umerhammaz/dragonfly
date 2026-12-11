@@ -70,6 +70,16 @@ function initialsOf(name) {
   return name.slice(0, 2).toUpperCase();
 }
 
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), a | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 function createSlot(index) {
   const btn = document.createElement("button");
   btn.type = "button";
@@ -93,6 +103,8 @@ function createSlot(index) {
 }
 
 export function mount(stage) {
+  const starCanvas = stage.querySelector(".orbit-stars");
+  const starCtx = starCanvas ? starCanvas.getContext("2d") : null;
   const rig = stage.querySelector(".orbit-rig");
   const cloudHost = stage.querySelector(".orbit-cloud-host");
   const track = stage.querySelector(".orbit-track");
@@ -249,6 +261,161 @@ export function mount(stage) {
   let visible = !document.hidden;
   let intersecting = true;
 
+  const starRng = mulberry32(STAR_SEED);
+  const stars = [];
+  for (let row = 0; row < STAR_ROWS; row++) {
+    for (let col = 0; col < STAR_COLS; col++) {
+      const twinkles = starRng() < STAR_TWINKLE_SHARE;
+      stars.push({
+        nx: (col + 0.15 + starRng() * 0.7) / STAR_COLS,
+        ny: (row + 0.15 + starRng() * 0.7) / STAR_ROWS,
+        size: STAR_SIZE_MIN + Math.pow(starRng(), 2.2) * STAR_SIZE_SPAN,
+        baseAlpha: STAR_BASE_ALPHA_MIN + Math.pow(starRng(), 1.5) * STAR_BASE_ALPHA_SPAN,
+        twinkles,
+        phase: starRng() * TAU,
+        twinkleSpeed: twinkles ? STAR_TWINKLE_MIN_SPEED + starRng() * STAR_TWINKLE_SPEED_SPAN : 0,
+        x: 0,
+        y: 0,
+        visAlpha: 0
+      });
+    }
+  }
+
+  const shootPool = Array.from({ length: SHOOT_POOL_SIZE }, () => ({
+    active: false,
+    x: 0,
+    y: 0,
+    dx: 1,
+    dy: 0.4,
+    dist: 160,
+    tailMax: 72,
+    elapsed: 0,
+    dur: 0.75
+  }));
+  let starCssW = 0;
+  let starCssH = 0;
+  let starDpr = 1;
+  let starClock = 0;
+  let nextShootIn = SHOOT_INITIAL_DELAY_MIN + Math.random() * SHOOT_INITIAL_DELAY_SPAN;
+
+  const resizeStars = (w, h, cloudCy, cloudSize, footerH) => {
+    if (!starCanvas || !starCtx || !w || !h) return;
+    starDpr = Math.min(window.devicePixelRatio || 1, STAR_DPR_CAP);
+    const cw = Math.max(1, Math.round(w * starDpr));
+    const ch = Math.max(1, Math.round(h * starDpr));
+    if (starCanvas.width !== cw || starCanvas.height !== ch) {
+      starCanvas.width = cw;
+      starCanvas.height = ch;
+    }
+    starCssW = w;
+    starCssH = h;
+
+    const orbCenterX = w * 0.5;
+    const innerR = cloudSize * STAR_ORB_CLEAR_RATIO;
+    const outerR = innerR + cloudSize * STAR_ORB_SOFT_RATIO;
+    const spanR = Math.max(1, outerR - innerR);
+    const footerTop = h - footerH - STAR_FOOTER_FADE_MARGIN;
+    const footerSpan = Math.max(24, footerH);
+
+    for (let i = 0; i < stars.length; i++) {
+      const st = stars[i];
+      const sx = st.nx * w;
+      const sy = st.ny * h;
+      const dist = Math.hypot(sx - orbCenterX, sy - cloudCy);
+      const tOrb = Math.max(0, Math.min(1, (dist - innerR) / spanR));
+      const orbFade = STAR_ORB_MIN_ALPHA + (1 - STAR_ORB_MIN_ALPHA) * (tOrb * tOrb * (3 - 2 * tOrb));
+      const footFade = sy <= footerTop ? 1 : Math.max(0.12, 1 - (sy - footerTop) / footerSpan);
+      st.x = sx;
+      st.y = sy;
+      st.visAlpha = st.baseAlpha * orbFade * footFade;
+    }
+  };
+
+  const spawnShootingStar = (slot) => {
+    if (starCssW < 120 || starCssH < 120) return;
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    const startX = dir > 0 ? starCssW * (0.06 + Math.random() * 0.26) : starCssW * (0.68 + Math.random() * 0.26);
+    const startY = starCssH * (0.06 + Math.random() * 0.26);
+    const ang = ((16 + Math.random() * 16) * Math.PI) / 180;
+    const dist = Math.max(SHOOT_DIST_MIN, Math.min(starCssW, starCssH) * SHOOT_DIST_RATIO + Math.random() * 70);
+    slot.active = true;
+    slot.x = startX;
+    slot.y = startY;
+    slot.dx = dir * Math.cos(ang);
+    slot.dy = Math.sin(ang);
+    slot.dist = dist;
+    slot.tailMax = dist * SHOOT_TAIL_RATIO;
+    slot.elapsed = 0;
+    slot.dur = SHOOT_DUR_MIN + Math.random() * SHOOT_DUR_SPAN;
+  };
+
+  const drawStars = (dt) => {
+    if (!starCtx || !starCssW || !starCssH) return;
+    starCtx.setTransform(starDpr, 0, 0, starDpr, 0, 0);
+    starCtx.clearRect(0, 0, starCssW, starCssH);
+
+    const staticMode = reducedMotion.matches;
+    if (!staticMode && dt > 0) starClock += dt;
+
+    for (let i = 0; i < stars.length; i++) {
+      const st = stars[i];
+      const tw = !staticMode && st.twinkles
+        ? 1 - STAR_TWINKLE_AMP * (0.5 - 0.5 * Math.sin(starClock * st.twinkleSpeed + st.phase))
+        : 1;
+      const alpha = st.visAlpha * tw;
+      if (alpha <= 0.008) continue;
+      starCtx.fillStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
+      const s = st.size;
+      starCtx.fillRect(st.x - s * 0.5, st.y - s * 0.5, s, s);
+    }
+
+    if (staticMode) {
+      for (const s of shootPool) s.active = false;
+      return;
+    }
+
+    if (dt > 0) {
+      nextShootIn -= dt;
+      if (nextShootIn <= 0) {
+        const freeSlot = shootPool.find((s) => !s.active);
+        if (freeSlot) spawnShootingStar(freeSlot);
+        nextShootIn = SHOOT_GAP_MIN + Math.random() * SHOOT_GAP_SPAN;
+      }
+    }
+
+    for (let i = 0; i < shootPool.length; i++) {
+      const s = shootPool[i];
+      if (!s.active) continue;
+      if (dt > 0) s.elapsed += dt;
+      if (s.elapsed >= s.dur) {
+        s.active = false;
+        continue;
+      }
+      const p = s.elapsed / s.dur;
+      const travel = 1 - Math.pow(1 - p, 2.2);
+      const env = Math.sin(Math.PI * p);
+      const hx = s.x + s.dx * s.dist * travel;
+      const hy = s.y + s.dy * s.dist * travel;
+      const tailLen = s.tailMax * Math.sin(Math.PI * Math.min(1, p * 1.15));
+      if (tailLen > 1) {
+        const tx = hx - s.dx * tailLen;
+        const ty = hy - s.dy * tailLen;
+        const grad = starCtx.createLinearGradient(tx, ty, hx, hy);
+        grad.addColorStop(0, "rgba(255,255,255,0)");
+        grad.addColorStop(1, `rgba(255,255,255,${(SHOOT_PEAK_ALPHA * env).toFixed(3)})`);
+        starCtx.strokeStyle = grad;
+        starCtx.lineWidth = 1.25;
+        starCtx.lineCap = "round";
+        starCtx.beginPath();
+        starCtx.moveTo(tx, ty);
+        starCtx.lineTo(hx, hy);
+        starCtx.stroke();
+      }
+      starCtx.fillStyle = `rgba(255,255,255,${Math.min(1, SHOOT_PEAK_ALPHA * 1.25 * env).toFixed(3)})`;
+      starCtx.fillRect(hx - 0.9, hy - 0.9, 1.8, 1.8);
+    }
+  };
+
   const resolveActiveK = () => {
     if (lockedK !== null) return lockedK;
     if (hoveredK !== null) return hoveredK;
@@ -320,6 +487,7 @@ export function mount(stage) {
     }
 
     setBrandName(activeModelIdx);
+    drawStars(dt);
   };
 
   const stopLoop = () => {
@@ -476,6 +644,7 @@ export function mount(stage) {
       line.setAttribute("y2", (orbOffsetY + t * dy).toFixed(2));
     }
 
+    resizeStars(w, h, cloudCy, cloudSize, footerH);
     measureBrandWidths();
     paint(0);
   };
@@ -527,5 +696,6 @@ export function mount(stage) {
     intersectionObserver.disconnect();
     if (audioCtx) audioCtx.close();
     fx?.destroy();
+    if (starCanvas) starCanvas.width = 0;
   };
 }
