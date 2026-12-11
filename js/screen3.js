@@ -2,27 +2,24 @@ import { LOGO_BASE, MODELS } from "./models.js";
 import { mountScreen2Cloud } from "./screen2-cloud.js";
 
 const TAU = Math.PI * 2;
-const SLOT_COUNT = 8;
+const SLOT_COUNT = 10;
 const HALF_SLOTS = SLOT_COUNT / 2;
 const SLOT_STEP_RAD = TAU / SLOT_COUNT;
 const CLOUD_LAYOUT_SIZE = 640;
-const STAGE_CY_RATIO = 0.6;
-const ELLIPSE_MAX_RY_RATIO = 0.88;
-const CLOUD_MAX_HEIGHT_RATIO = 0.78;
-const CLOUD_MAX_RY_RATIO = 1.45;
-const CLOUD_MAX_WIDTH_RATIO = 0.66;
-const SPOKE_ANGLES_DEG = [-135, -90, -45, 0, 45, 90, 135];
+const APEX_Y_RATIO = 0.19;
+const SIDE_CHORD_RATIO = 0.475;
+const MAX_DROP_CHORD_RATIO = 1.05;
+const EDGE_VIS_PAD_RAD = 0.08;
+const MAX_HIDE_VIS_RAD = (96 * Math.PI) / 180;
+const FULL_VIS_SHARE = 0.68;
+const SPOKE_ANGLES_DEG = [-108, -72, -36, 0, 36, 72, 108];
 const SPOKE_ANGLES_RAD = SPOKE_ANGLES_DEG.map((deg) => (deg * Math.PI) / 180);
 
-const BASE_SPEED_SLOTS = 0.24;
-const OUTER_ARC_DEG_PER_SEC = 24;
-const OUTER_HEAD_OFFSET_DEG = 26;
+const BASE_SPEED_SLOTS = 0.23;
+const OUTER_ARC_DEG_PER_SEC = 14;
+const OUTER_HEAD_OFFSET_DEG = 15;
 const SPEED_DAMP = 7;
 const MAX_DT = 0.05;
-
-const FULL_VIS_RAD = (76 * Math.PI) / 180;
-const HIDE_VIS_RAD = (112 * Math.PI) / 180;
-const VIS_SPAN_RAD = HIDE_VIS_RAD - FULL_VIS_RAD;
 const INTERACT_VIS_MIN = 0.15;
 const BASE_NODE_SCALE = 0.84;
 const VIS_NODE_SCALE = 0.16;
@@ -77,6 +74,7 @@ export function mount(stage) {
   const spokeMask = stage.querySelector("#orbit-spoke-mask");
   const spokeMaskRect = spokeMask ? spokeMask.querySelector("rect") : null;
   const spokeLines = Array.from(stage.querySelectorAll(".orbit-spokes line"));
+  const footer = stage.querySelector(".orbit-footer");
   const brandBox = stage.querySelector(".orbit-brand");
   const brandSlots = brandBox ? Array.from(brandBox.querySelectorAll(".orbit-brand__slot")) : [];
   if (!rig || !track || !brandBox || brandSlots.length < 2) return;
@@ -205,8 +203,9 @@ export function mount(stage) {
     slot.img.src = `${LOGO_BASE}${model.file}`;
   };
 
-  let orbitRx = 420;
-  let orbitRy = 210;
+  let orbitR = 650;
+  let fullVisRad = (56 * Math.PI) / 180;
+  let hideVisRad = (84 * Math.PI) / 180;
   let phase = 0;
   let speed = BASE_SPEED_SLOTS;
   let outerArcDeg = 0;
@@ -243,6 +242,7 @@ export function mount(stage) {
     }
 
     const activeK = resolveActiveK();
+    const visSpan = Math.max(0.05, hideVisRad - fullVisRad);
     let activeModelIdx = modIndex(activeK, MODELS.length);
 
     for (let i = 0; i < SLOT_COUNT; i++) {
@@ -255,10 +255,10 @@ export function mount(stage) {
       const absA = Math.abs(angle);
 
       let vis = 0;
-      if (absA <= FULL_VIS_RAD) {
+      if (absA <= fullVisRad) {
         vis = 1;
-      } else if (absA < HIDE_VIS_RAD) {
-        const t = (HIDE_VIS_RAD - absA) / VIS_SPAN_RAD;
+      } else if (absA < hideVisRad) {
+        const t = (hideVisRad - absA) / visSpan;
         vis = t * t * (3 - 2 * t);
       }
 
@@ -270,8 +270,8 @@ export function mount(stage) {
       slot.angle = angle;
       slot.vis = vis;
 
-      const x = Math.sin(angle) * orbitRx;
-      const y = -Math.cos(angle) * orbitRy;
+      const x = Math.sin(angle) * orbitR;
+      const y = -Math.cos(angle) * orbitR;
       const scale = BASE_NODE_SCALE + VIS_NODE_SCALE * vis + (isActive ? ACTIVE_NODE_BOOST : 0);
 
       slot.btn.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(3)})`;
@@ -387,29 +387,34 @@ export function mount(stage) {
     const h = rig.clientHeight;
     if (!w || !h) return;
 
-    const nodeSize = parseFloat(getComputedStyle(rig).getPropertyValue("--node-size")) || 54;
+    const nodeSize = parseFloat(getComputedStyle(rig).getPropertyValue("--node-size")) || 56;
     const cx = w * 0.5;
-    const cy = Math.round(h * STAGE_CY_RATIO);
-    const topPad = nodeSize * 0.62 + 12;
-    const sidePad = nodeSize * 0.68 + 16;
+    const yTop = Math.max(nodeSize * 0.62 + 12, Math.round(h * APEX_Y_RATIO));
+    const halfChord = Math.max(90, w * SIDE_CHORD_RATIO - nodeSize * 0.45);
+    const drop = Math.max(110, Math.min(h - yTop, halfChord * MAX_DROP_CHORD_RATIO));
 
-    orbitRx = Math.max(80, w * 0.5 - sidePad);
-    orbitRy = Math.min(Math.max(70, cy - topPad), orbitRx * ELLIPSE_MAX_RY_RATIO);
+    orbitR = (halfChord * halfChord + drop * drop) / (2 * drop);
+    const cy = yTop + orbitR;
+    const thetaEdge = Math.asin(Math.min(0.99, halfChord / orbitR));
+    hideVisRad = Math.min(MAX_HIDE_VIS_RAD, thetaEdge + EDGE_VIS_PAD_RAD);
+    fullVisRad = hideVisRad * FULL_VIS_SHARE;
 
-    const cloudSize = Math.max(
-      110,
-      Math.min(h * CLOUD_MAX_HEIGHT_RATIO, orbitRy * CLOUD_MAX_RY_RATIO, w * CLOUD_MAX_WIDTH_RATIO)
-    );
-    rig.style.setProperty("--orbit-cy", `${cy}px`);
+    const footerH = footer ? footer.offsetHeight : 120;
+    const apexBottom = yTop + nodeSize * 0.52;
+    const openSpace = Math.max(120, h - footerH - apexBottom);
+    const cloudCy = Math.round(apexBottom + openSpace * 0.48);
+    const cloudSize = Math.max(120, Math.min(openSpace * 0.96, w * 0.5));
+    const orbOffsetY = cloudCy - cy;
+
+    rig.style.setProperty("--orbit-cy", `${cy.toFixed(2)}px`);
+    rig.style.setProperty("--orbit-cloud-cy", `${cloudCy}px`);
     rig.style.setProperty("--orbit-cloud-scale", (cloudSize / CLOUD_LAYOUT_SIZE).toFixed(4));
 
     if (ringsSvg) {
       ringsSvg.setAttribute("viewBox", `${-cx} ${-cy} ${w} ${h}`);
     }
     for (const el of [outerRing, outerTail, outerHead]) {
-      if (!el) continue;
-      el.setAttribute("rx", orbitRx.toFixed(2));
-      el.setAttribute("ry", orbitRy.toFixed(2));
+      if (el) el.setAttribute("r", orbitR.toFixed(2));
     }
     if (spokeMask) {
       spokeMask.setAttribute("x", String(-cx));
@@ -424,12 +429,20 @@ export function mount(stage) {
       spokeMaskRect.setAttribute("height", String(h));
     }
     if (spokeFade) {
-      spokeFade.setAttribute("r", Math.max(60, Math.min(orbitRx, orbitRy) * 0.92).toFixed(2));
+      spokeFade.setAttribute("cy", orbOffsetY.toFixed(2));
+      spokeFade.setAttribute("r", Math.max(80, cloudSize * 0.62).toFixed(2));
     }
+    const r2Diff = orbitR * orbitR - orbOffsetY * orbOffsetY;
     for (let i = 0; i < spokeLines.length && i < SPOKE_ANGLES_RAD.length; i++) {
       const ang = SPOKE_ANGLES_RAD[i];
-      spokeLines[i].setAttribute("x2", (Math.sin(ang) * orbitRx).toFixed(2));
-      spokeLines[i].setAttribute("y2", (-Math.cos(ang) * orbitRy).toFixed(2));
+      const dx = Math.sin(ang);
+      const dy = -Math.cos(ang);
+      const b = orbOffsetY * dy;
+      const t = -b + Math.sqrt(Math.max(0, b * b + r2Diff));
+      const line = spokeLines[i];
+      line.setAttribute("y1", orbOffsetY.toFixed(2));
+      line.setAttribute("x2", (t * dx).toFixed(2));
+      line.setAttribute("y2", (orbOffsetY + t * dy).toFixed(2));
     }
 
     measureBrandWidths();

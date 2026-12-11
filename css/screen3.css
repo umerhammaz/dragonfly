@@ -1,25 +1,26 @@
 .screen--orbit {
+  position: relative;
   flex: 1 1 0%;
   min-height: 0;
-  justify-content: space-between;
+  padding: 0;
+  overflow: hidden;
+  justify-content: flex-end;
   align-items: center;
-  gap: clamp(6px, 1.6cqb, 16px);
 }
 
 .orbit-stage {
   container-type: size;
-  position: relative;
-  flex: 1 1 0%;
-  min-height: 0;
-  width: 100%;
-  max-width: 1380px;
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   user-select: none;
+  z-index: 1;
 }
 
 .orbit-rig {
-  --node-size: clamp(42px, min(5.4cqi, 12cqb), 70px);
-  --orbit-cy: 60%;
+  --node-size: clamp(44px, min(5.2cqi, 10cqb), 70px);
+  --orbit-cy: 112%;
+  --orbit-cloud-cy: 51%;
   --orbit-cloud-scale: 0.6;
   position: absolute;
   inset: 0;
@@ -28,9 +29,9 @@
 .orbit-core-glow {
   position: absolute;
   left: 50%;
-  top: var(--orbit-cy);
-  width: min(46cqi, 62cqb);
-  height: min(46cqi, 62cqb);
+  top: var(--orbit-cloud-cy);
+  width: min(44cqi, 56cqb);
+  height: min(44cqi, 56cqb);
   transform: translate(-50%, -50%);
   border-radius: 50%;
   background: radial-gradient(
@@ -47,7 +48,7 @@
 .orbit-cloud-host {
   position: absolute;
   left: 50%;
-  top: var(--orbit-cy);
+  top: var(--orbit-cloud-cy);
   width: 640px;
   height: 640px;
   transform: translate(-50%, -50%) scale(var(--orbit-cloud-scale));
@@ -67,16 +68,16 @@
   -webkit-mask-image: linear-gradient(
     to bottom,
     #000000 0%,
-    #000000 60%,
-    rgba(0, 0, 0, 0.3) 78%,
-    transparent 94%
+    #000000 80%,
+    rgba(0, 0, 0, 0.38) 92%,
+    transparent 100%
   );
   mask-image: linear-gradient(
     to bottom,
     #000000 0%,
-    #000000 60%,
-    rgba(0, 0, 0, 0.3) 78%,
-    transparent 94%
+    #000000 80%,
+    rgba(0, 0, 0, 0.38) 92%,
+    transparent 100%
   );
 }
 
@@ -104,13 +105,13 @@
 .orbit-glint--tail {
   stroke: rgba(255, 255, 255, 0.24);
   stroke-width: 1.5;
-  stroke-dasharray: 84 276;
+  stroke-dasharray: 48 132;
 }
 
 .orbit-glint--head {
   stroke: rgba(255, 255, 255, 0.72);
   stroke-width: 1.75;
-  stroke-dasharray: 32 328;
+  stroke-dasharray: 18 162;
 }
 
 .orbit-track {
@@ -205,12 +206,15 @@
 
 .orbit-footer {
   container-type: inline-size;
+  position: relative;
+  z-index: 4;
   flex: 0 0 auto;
   width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-bottom: clamp(4px, 1.4cqb, 14px);
+  padding: 0 clamp(20px, 3.4vw, 48px) clamp(14px, 2.8dvh, 28px);
+  pointer-events: none;
 }
 
 .orbit-headline {
@@ -321,8 +325,11 @@
 
 @media (max-width: 768px) {
   .orbit-rig {
-    --node-size: clamp(38px, min(12.5cqi, 11.5cqb), 52px);
-    --orbit-cy: 60%;
+    --node-size: clamp(38px, min(12.5cqi, 10cqb), 52px);
+  }
+
+  .orbit-footer {
+    padding: 0 20px 24px;
   }
 
   .orbit-headline {

@@ -3,29 +3,29 @@
     <div class="orbit-rig">
       <div class="orbit-core-glow" aria-hidden="true"></div>
       <div class="orbit-cloud-host" aria-hidden="true"></div>
-      <svg class="orbit-rings" viewBox="-500 -300 1000 500" aria-hidden="true">
+      <svg class="orbit-rings" viewBox="-680 -780 1360 680" aria-hidden="true">
         <defs>
-          <radialGradient id="orbit-spoke-fade" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="220">
+          <radialGradient id="orbit-spoke-fade" gradientUnits="userSpaceOnUse" cx="0" cy="-430" r="240">
             <stop offset="0%" stop-color="#000000" />
             <stop offset="56%" stop-color="#000000" />
             <stop offset="100%" stop-color="#ffffff" />
           </radialGradient>
-          <mask id="orbit-spoke-mask" maskUnits="userSpaceOnUse" x="-500" y="-300" width="1000" height="500">
-            <rect x="-500" y="-300" width="1000" height="500" fill="url(#orbit-spoke-fade)" />
+          <mask id="orbit-spoke-mask" maskUnits="userSpaceOnUse" x="-680" y="-780" width="1360" height="680">
+            <rect x="-680" y="-780" width="1360" height="680" fill="url(#orbit-spoke-fade)" />
           </mask>
         </defs>
         <g class="orbit-spokes" mask="url(#orbit-spoke-mask)">
-          <line x1="0" y1="0" x2="0" y2="-220" />
-          <line x1="0" y1="0" x2="318" y2="-155" />
-          <line x1="0" y1="0" x2="-318" y2="-155" />
-          <line x1="0" y1="0" x2="450" y2="0" />
-          <line x1="0" y1="0" x2="-450" y2="0" />
-          <line x1="0" y1="0" x2="318" y2="155" />
-          <line x1="0" y1="0" x2="-318" y2="155" />
+          <line x1="0" y1="-430" x2="0" y2="-650" />
+          <line x1="0" y1="-430" x2="260" y2="-595" />
+          <line x1="0" y1="-430" x2="-260" y2="-595" />
+          <line x1="0" y1="-430" x2="540" y2="-360" />
+          <line x1="0" y1="-430" x2="-540" y2="-360" />
+          <line x1="0" y1="-430" x2="640" y2="-110" />
+          <line x1="0" y1="-430" x2="-640" y2="-110" />
         </g>
-        <ellipse class="orbit-ring orbit-ring--outer" cx="0" cy="0" rx="450" ry="220" />
-        <ellipse class="orbit-glint orbit-glint--tail" cx="0" cy="0" rx="450" ry="220" pathLength="360" />
-        <ellipse class="orbit-glint orbit-glint--head" cx="0" cy="0" rx="450" ry="220" pathLength="360" />
+        <circle class="orbit-ring orbit-ring--outer" cx="0" cy="0" r="650" />
+        <circle class="orbit-glint orbit-glint--tail" cx="0" cy="0" r="650" pathLength="360" />
+        <circle class="orbit-glint orbit-glint--head" cx="0" cy="0" r="650" pathLength="360" />
       </svg>
       <div class="orbit-track" role="group" aria-label="Supported AI models"></div>
     </div>
