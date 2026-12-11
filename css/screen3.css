@@ -12,29 +12,25 @@
   flex: 1 1 0%;
   min-height: 0;
   width: 100%;
-  max-width: 1200px;
+  max-width: 1380px;
   overflow: hidden;
   user-select: none;
 }
 
 .orbit-rig {
-  --rig-size: clamp(180px, min(92cqi, 126cqb), 600px);
-  --node-size: clamp(34px, calc(var(--rig-size) * 0.104), 60px);
-  --orbit-cloud-scale: 0.48;
+  --node-size: clamp(36px, min(4.6cqi, 10.5cqb), 60px);
+  --orbit-cy: 61%;
+  --orbit-cloud-scale: 0.6;
   position: absolute;
-  left: 50%;
-  top: 64%;
-  width: var(--rig-size);
-  height: var(--rig-size);
-  transform: translate(-50%, -50%);
+  inset: 0;
 }
 
 .orbit-core-glow {
   position: absolute;
   left: 50%;
-  top: 50%;
-  width: 44%;
-  height: 44%;
+  top: var(--orbit-cy);
+  width: min(46cqi, 62cqb);
+  height: min(46cqi, 62cqb);
   transform: translate(-50%, -50%);
   border-radius: 50%;
   background: radial-gradient(
@@ -47,13 +43,13 @@
   z-index: 0;
 }
 
-/* Supersample the potato-tier canvas by scaling down a full-rig layout box. */
+/* Supersample the potato-tier canvas by scaling down a fixed square host. */
 .orbit-cloud-host {
   position: absolute;
   left: 50%;
-  top: 50%;
-  width: 100%;
-  height: 100%;
+  top: var(--orbit-cy);
+  width: 640px;
+  height: 640px;
   transform: translate(-50%, -50%) scale(var(--orbit-cloud-scale));
   transform-origin: center;
   pointer-events: none;
@@ -71,16 +67,16 @@
   -webkit-mask-image: linear-gradient(
     to bottom,
     #000000 0%,
-    #000000 58%,
-    rgba(0, 0, 0, 0.28) 76%,
-    transparent 90%
+    #000000 60%,
+    rgba(0, 0, 0, 0.3) 78%,
+    transparent 94%
   );
   mask-image: linear-gradient(
     to bottom,
     #000000 0%,
-    #000000 58%,
-    rgba(0, 0, 0, 0.28) 76%,
-    transparent 90%
+    #000000 60%,
+    rgba(0, 0, 0, 0.3) 78%,
+    transparent 94%
   );
 }
 
@@ -90,34 +86,31 @@
   vector-effect: non-scaling-stroke;
 }
 
-.orbit-ring {
+.orbit-ring,
+.orbit-glint {
   fill: none;
   vector-effect: non-scaling-stroke;
-}
-
-.orbit-ring--inner {
-  stroke: rgba(255, 255, 255, 0.12);
-  stroke-width: 1;
 }
 
 .orbit-ring--outer {
-  stroke: rgba(255, 255, 255, 0.09);
+  stroke: rgba(255, 255, 255, 0.1);
   stroke-width: 1;
 }
 
-.orbit-arc-outer path,
-.orbit-arc-inner path {
-  fill: none;
+.orbit-glint {
   stroke-linecap: round;
-  vector-effect: non-scaling-stroke;
 }
 
-.orbit-arc-outer path {
+.orbit-glint--tail {
+  stroke: rgba(255, 255, 255, 0.24);
   stroke-width: 1.5;
+  stroke-dasharray: 84 276;
 }
 
-.orbit-arc-inner path {
+.orbit-glint--head {
+  stroke: rgba(255, 255, 255, 0.72);
   stroke-width: 1.75;
+  stroke-dasharray: 32 328;
 }
 
 .orbit-track {
@@ -130,7 +123,7 @@
 .orbit-node {
   position: absolute;
   left: 50%;
-  top: 50%;
+  top: var(--orbit-cy);
   width: var(--node-size);
   height: var(--node-size);
   margin: calc(var(--node-size) * -0.5) 0 0 calc(var(--node-size) * -0.5);
@@ -331,9 +324,8 @@
 
 @media (max-width: 768px) {
   .orbit-rig {
-    --rig-size: clamp(190px, min(94cqi, 124cqb), 380px);
-    --node-size: clamp(34px, calc(var(--rig-size) * 0.125), 46px);
-    top: 62%;
+    --node-size: clamp(34px, min(11cqi, 10cqb), 46px);
+    --orbit-cy: 60%;
   }
 
   .orbit-headline {
