@@ -738,7 +738,12 @@ export function mount(stage) {
       }
     }
 
-    bg?.step(dt, staticMode);
+    if (bg) {
+      const useParallax = ptrInside && !staticMode && finePointer.matches && rigW > MOBILE_BP;
+      const normX = useParallax && rigW > 0 ? clamp((ptrStageX / rigW) * 2 - 1, -1, 1) : 0;
+      const normY = useParallax && rigH > 0 ? clamp((ptrStageY / rigH) * 2 - 1, -1, 1) : 0;
+      bg.step(dt, normX, normY, staticMode);
+    }
 
     updateStrings(dt, staticMode, activeSlot);
     drawRings(staticMode);
@@ -797,6 +802,7 @@ export function mount(stage) {
   const lockSlot = (slot) => {
     if (slot.vis < INTERACT_VIS_MIN || slot.k === null) return;
     playTick();
+    bg?.triggerStreak();
     lockedK = slot.k;
     clearTimeout(lockTimer);
     lockTimer = setTimeout(() => {
