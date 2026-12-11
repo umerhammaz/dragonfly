@@ -1,0 +1,440 @@
+import { LOGO_BASE, MODELS } from "./models.js";
+import { mountScreen2Cloud } from "./screen2-cloud.js";
+
+const TAU = Math.PI * 2;
+const RAD_TO_DEG = 180 / Math.PI;
+const SLOT_COUNT = 8;
+const HALF_SLOTS = SLOT_COUNT / 2;
+const SLOT_STEP_RAD = TAU / SLOT_COUNT;
+const ORBIT_RADIUS_RATIO = 200 / 500;
+
+const BASE_SPEED_SLOTS = 0.24;
+const OUTER_ARC_DEG_PER_SEC = 28;
+const SPEED_DAMP = 7;
+const ARC_DAMP = 9;
+const MAX_DT = 0.05;
+
+const FULL_VIS_RAD = (78 * Math.PI) / 180;
+const HIDE_VIS_RAD = (122 * Math.PI) / 180;
+const VIS_SPAN_RAD = HIDE_VIS_RAD - FULL_VIS_RAD;
+const INTERACT_VIS_MIN = 0.15;
+const BASE_NODE_SCALE = 0.84;
+const VIS_NODE_SCALE = 0.16;
+const ACTIVE_NODE_BOOST = 0.08;
+
+const SPOTLIGHT_HYSTERESIS = 0.08;
+const HOVER_DWELL_MS = 70;
+const LOCK_DWELL_MS = 3200;
+const WIDTH_BUFFER_PX = 2;
+
+function modIndex(k, len) {
+  return ((k % len) + len) % len;
+}
+
+function initialsOf(name) {
+  const words = name.trim().split(/\s+/);
+  if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase();
+  return name.slice(0, 2).toUpperCase();
+}
+
+function shortAngleDiff(from, to) {
+  const diff = (to - from + Math.PI) % TAU;
+  return diff < 0 ? diff + Math.PI : diff - Math.PI;
+}
+
+function createSlot(index) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "orbit-node";
+  btn.dataset.cursor = "pointer";
+  btn.dataset.slot = String(index);
+
+  const img = document.createElement("img");
+  img.className = "orbit-node__icon";
+  img.alt = "";
+  img.width = 28;
+  img.height = 28;
+  img.decoding = "async";
+
+  const fallback = document.createElement("span");
+  fallback.className = "orbit-node__fallback";
+  fallback.setAttribute("aria-hidden", "true");
+
+  btn.append(img, fallback);
+  return { index, btn, img, fallback, k: null, modelIndex: -1, angle: 0, vis: 0 };
+}
+
+export function mount(stage) {
+  const rig = stage.querySelector(".orbit-rig");
+  const cloudHost = stage.querySelector(".orbit-cloud-host");
+  const track = stage.querySelector(".orbit-track");
+  const innerArc = stage.querySelector(".orbit-arc-inner");
+  const outerArc = stage.querySelector(".orbit-arc-outer");
+  const brandBox = stage.querySelector(".orbit-brand");
+  const brandSlots = brandBox ? Array.from(brandBox.querySelectorAll(".orbit-brand__slot")) : [];
+  if (!rig || !track || !brandBox || brandSlots.length < 2) return;
+
+  const controller = new AbortController();
+  const { signal } = controller;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  const fx = cloudHost ? mountScreen2Cloud(cloudHost) : null;
+
+  for (const model of MODELS) {
+    const pre = new Image();
+    pre.src = `${LOGO_BASE}${model.file}`;
+    pre.decode?.().catch(() => {});
+  }
+
+  let audioCtx = null;
+  const playTick = () => {
+    try {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(740, audioCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(310, audioCtx.currentTime + 0.045);
+      gain.gain.setValueAtTime(0.035, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.045);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.045);
+    } catch {
+      // Ignore blocked audio contexts
+    }
+  };
+
+  let widths = [];
+  let frontSlot = 0;
+  let shownModelIndex = 0;
+  let destroyed = false;
+
+  const applyBrandWidth = (modelIdx) => {
+    if (widths[modelIdx] > 0) {
+      brandBox.style.width = `${widths[modelIdx]}px`;
+    }
+  };
+
+  const measureBrandWidths = () => {
+    if (destroyed) return;
+    const probe = document.createElement("span");
+    probe.className = "orbit-brand__slot";
+    probe.style.position = "absolute";
+    probe.style.visibility = "hidden";
+    probe.style.pointerEvents = "none";
+    brandBox.append(probe);
+
+    widths = MODELS.map((model) => {
+      probe.textContent = model.name;
+      return Math.ceil(probe.getBoundingClientRect().width) + WIDTH_BUFFER_PX;
+    });
+
+    probe.remove();
+    applyBrandWidth(shownModelIndex);
+    if (!brandBox.classList.contains("is-ready")) {
+      requestAnimationFrame(() => {
+        if (!destroyed) brandBox.classList.add("is-ready");
+      });
+    }
+  };
+
+  const setBrandName = (modelIdx) => {
+    if (modelIdx === shownModelIndex) return;
+    shownModelIndex = modelIdx;
+    applyBrandWidth(modelIdx);
+
+    const outgoing = brandSlots[frontSlot];
+    const nextIdx = frontSlot ^ 1;
+    const incoming = brandSlots[nextIdx];
+    const name = MODELS[modelIdx].name;
+
+    if (reducedMotion.matches) {
+      outgoing.classList.remove("is-current", "is-exit-up", "is-enter-up");
+      outgoing.setAttribute("aria-hidden", "true");
+      incoming.textContent = name;
+      incoming.classList.remove("is-exit-up", "is-enter-up");
+      incoming.classList.add("is-current");
+      incoming.removeAttribute("aria-hidden");
+      frontSlot = nextIdx;
+      return;
+    }
+
+    outgoing.classList.remove("is-current", "is-enter-up", "is-exit-up");
+    incoming.classList.remove("is-current", "is-exit-up", "is-enter-up");
+    incoming.textContent = name;
+    void incoming.offsetWidth;
+
+    outgoing.classList.add("is-exit-up");
+    outgoing.setAttribute("aria-hidden", "true");
+    incoming.classList.add("is-current", "is-enter-up");
+    incoming.removeAttribute("aria-hidden");
+    frontSlot = nextIdx;
+  };
+
+  const slots = [];
+  const fragment = document.createDocumentFragment();
+  for (let i = 0; i < SLOT_COUNT; i++) {
+    const slot = createSlot(i);
+    slot.img.addEventListener("error", () => slot.btn.classList.add("is-fallback"), { signal });
+    slots.push(slot);
+    fragment.append(slot.btn);
+  }
+  track.append(fragment);
+
+  const assignSlotModel = (slot, k) => {
+    slot.k = k;
+    const modelIdx = modIndex(k, MODELS.length);
+    if (slot.modelIndex === modelIdx) return;
+    slot.modelIndex = modelIdx;
+    const model = MODELS[modelIdx];
+    slot.btn.classList.remove("is-fallback");
+    slot.btn.setAttribute("aria-label", `Highlight ${model.name}`);
+    slot.fallback.textContent = initialsOf(model.name);
+    slot.img.src = `${LOGO_BASE}${model.file}`;
+  };
+
+  let orbitRadius = 180;
+  let phase = 0;
+  let speed = BASE_SPEED_SLOTS;
+  let outerArcDeg = 0;
+  let innerArcRad = 0;
+  let autoK = 0;
+  let hoveredK = null;
+  let lockedK = null;
+  let hoverTimer = 0;
+  let lockTimer = 0;
+  let raf = 0;
+  let lastNow = 0;
+  let visible = !document.hidden;
+  let intersecting = true;
+
+  const resolveActiveK = () => {
+    if (lockedK !== null) return lockedK;
+    if (hoveredK !== null) return hoveredK;
+    const candidate = Math.round(phase);
+    const curDist = Math.abs(phase - autoK);
+    const candDist = Math.abs(phase - candidate);
+    if (curDist > HALF_SLOTS - 0.5 || candDist < curDist - SPOTLIGHT_HYSTERESIS) {
+      autoK = candidate;
+    }
+    return autoK;
+  };
+
+  const paint = (dt) => {
+    const isPausedByInput = hoveredK !== null || lockedK !== null;
+    const targetSpeed = reducedMotion.matches || isPausedByInput ? 0 : BASE_SPEED_SLOTS;
+
+    if (dt > 0 && !reducedMotion.matches) {
+      speed += (targetSpeed - speed) * (1 - Math.exp(-SPEED_DAMP * dt));
+      phase += speed * dt;
+      outerArcDeg = (outerArcDeg + OUTER_ARC_DEG_PER_SEC * dt) % 360;
+    }
+
+    const activeK = resolveActiveK();
+    let activeAngle = 0;
+    let activeModelIdx = modIndex(activeK, MODELS.length);
+
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      const slot = slots[i];
+      const k = Math.floor((phase + HALF_SLOTS - i) / SLOT_COUNT) * SLOT_COUNT + i;
+      if (slot.k !== k) assignSlotModel(slot, k);
+
+      const offset = phase - k;
+      const angle = offset * SLOT_STEP_RAD;
+      const absA = Math.abs(angle);
+
+      let vis = 0;
+      if (absA <= FULL_VIS_RAD) {
+        vis = 1;
+      } else if (absA < HIDE_VIS_RAD) {
+        const t = (HIDE_VIS_RAD - absA) / VIS_SPAN_RAD;
+        vis = t * t * (3 - 2 * t);
+      }
+
+      const isActive = k === activeK && vis >= INTERACT_VIS_MIN;
+      if (isActive) {
+        activeAngle = angle;
+        activeModelIdx = slot.modelIndex;
+      }
+
+      slot.angle = angle;
+      slot.vis = vis;
+
+      const x = Math.sin(angle) * orbitRadius;
+      const y = -Math.cos(angle) * orbitRadius;
+      const scale = BASE_NODE_SCALE + VIS_NODE_SCALE * vis + (isActive ? ACTIVE_NODE_BOOST : 0);
+
+      slot.btn.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(3)})`;
+      slot.btn.style.opacity = vis.toFixed(3);
+      const interactive = vis >= INTERACT_VIS_MIN;
+      slot.btn.style.pointerEvents = interactive ? "auto" : "none";
+      slot.btn.tabIndex = interactive ? 0 : -1;
+      slot.btn.classList.toggle("is-active", isActive);
+    }
+
+    if (reducedMotion.matches || dt === 0) {
+      innerArcRad = activeAngle;
+    } else {
+      innerArcRad += shortAngleDiff(innerArcRad, activeAngle) * (1 - Math.exp(-ARC_DAMP * dt));
+    }
+
+    if (innerArc) {
+      innerArc.setAttribute("transform", `rotate(${(innerArcRad * RAD_TO_DEG).toFixed(2)})`);
+    }
+    if (outerArc) {
+      outerArc.setAttribute("transform", `rotate(${outerArcDeg.toFixed(2)})`);
+    }
+
+    setBrandName(activeModelIdx);
+  };
+
+  const stopLoop = () => {
+    if (raf) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    }
+  };
+
+  const tick = (now) => {
+    if (destroyed || !visible || !intersecting || reducedMotion.matches) {
+      raf = 0;
+      return;
+    }
+    const dt = lastNow ? Math.min(MAX_DT, (now - lastNow) / 1000) : 1 / 60;
+    lastNow = now;
+    paint(dt);
+    raf = requestAnimationFrame(tick);
+  };
+
+  const startLoop = () => {
+    if (raf || destroyed || !visible || !intersecting || reducedMotion.matches) return;
+    lastNow = 0;
+    raf = requestAnimationFrame(tick);
+  };
+
+  const clearHover = () => {
+    clearTimeout(hoverTimer);
+    hoverTimer = 0;
+    hoveredK = null;
+  };
+
+  const lockSlot = (slot) => {
+    if (slot.vis < INTERACT_VIS_MIN || slot.k === null) return;
+    playTick();
+    lockedK = slot.k;
+    clearTimeout(lockTimer);
+    lockTimer = setTimeout(() => {
+      lockedK = null;
+      if (reducedMotion.matches) paint(0);
+    }, LOCK_DWELL_MS);
+    if (reducedMotion.matches) paint(0);
+  };
+
+  for (const slot of slots) {
+    slot.btn.addEventListener(
+      "pointerenter",
+      (e) => {
+        if (e.pointerType === "touch" || slot.vis < INTERACT_VIS_MIN) return;
+        clearTimeout(hoverTimer);
+        hoverTimer = setTimeout(() => {
+          if (slot.vis >= INTERACT_VIS_MIN) {
+            hoveredK = slot.k;
+            if (reducedMotion.matches) paint(0);
+          }
+        }, HOVER_DWELL_MS);
+      },
+      { passive: true, signal }
+    );
+
+    slot.btn.addEventListener(
+      "pointerleave",
+      (e) => {
+        if (e.pointerType === "touch") return;
+        clearHover();
+        if (reducedMotion.matches) paint(0);
+      },
+      { passive: true, signal }
+    );
+
+    slot.btn.addEventListener(
+      "focus",
+      () => {
+        if (!slot.btn.matches(":focus-visible") || slot.vis < INTERACT_VIS_MIN) return;
+        hoveredK = slot.k;
+        if (reducedMotion.matches) paint(0);
+      },
+      { signal }
+    );
+
+    slot.btn.addEventListener(
+      "blur",
+      () => {
+        clearHover();
+        if (reducedMotion.matches) paint(0);
+      },
+      { signal }
+    );
+
+    slot.btn.addEventListener("click", () => lockSlot(slot), { signal });
+  }
+
+  const syncGeometry = () => {
+    orbitRadius = rig.clientWidth * ORBIT_RADIUS_RATIO;
+    measureBrandWidths();
+    paint(0);
+  };
+
+  const resizeObserver = new ResizeObserver(syncGeometry);
+  resizeObserver.observe(rig);
+
+  const intersectionObserver = new IntersectionObserver((entries) => {
+    intersecting = entries[entries.length - 1].isIntersecting;
+    if (intersecting) startLoop();
+    else stopLoop();
+  });
+  intersectionObserver.observe(stage);
+
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      visible = !document.hidden;
+      if (visible) startLoop();
+      else stopLoop();
+    },
+    { signal }
+  );
+
+  reducedMotion.addEventListener(
+    "change",
+    () => {
+      if (reducedMotion.matches) {
+        stopLoop();
+        paint(0);
+      } else {
+        startLoop();
+      }
+    },
+    { signal }
+  );
+
+  syncGeometry();
+  document.fonts?.ready.then(syncGeometry);
+  startLoop();
+
+  return () => {
+    destroyed = true;
+    stopLoop();
+    clearHover();
+    clearTimeout(lockTimer);
+    controller.abort();
+    resizeObserver.disconnect();
+    intersectionObserver.disconnect();
+    if (audioCtx) audioCtx.close();
+    fx?.destroy();
+  };
+}

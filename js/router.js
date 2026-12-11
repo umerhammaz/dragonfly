@@ -2,7 +2,7 @@ export const DEFAULT_ROUTE = "screen1";
 
 export const NAV_SECTIONS = [
   { id: "screen2", text: "Get Started", href: "#screen2" },
-  { id: "features", text: "Features", href: "#features" },
+  { id: "screen3", text: "Ecosystem", href: "#screen3" },
   { id: "pricing", text: "Pricing", href: "#pricing" },
   { id: "docs", text: "Docs", href: "#docs" },
   { id: "screen1", text: "Home", href: "#screen1" }
@@ -20,11 +20,18 @@ const SCREENS = {
     css: "./css/screen2.css",
     module: "./screen2.js",
     title: "ZeroCommit — Get Started"
+  },
+  screen3: {
+    file: "./screens/screen3.html",
+    css: "./css/screen3.css",
+    module: "./screen3.js",
+    title: "ZeroCommit — Ecosystem"
   }
 };
 
 const ROUTE_ALIASES = {
-  "get-started": "screen2"
+  "get-started": "screen2",
+  ecosystem: "screen3"
 };
 
 const ROUTE_PATTERN = /^[a-z0-9-]+$/;

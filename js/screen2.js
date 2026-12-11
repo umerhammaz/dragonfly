@@ -1,6 +1,6 @@
+import { LOGO_BASE, MODELS } from "./models.js";
 import { mountScreen2Cloud } from "./screen2-cloud.js";
 
-const LOGO_BASE = "./LLM-Chat-Logos/SVG/";
 const CYCLE_INTERVAL_MS = 2200;
 const EXIT_CLEANUP_MS = 340;
 const SQUISH_MS = 140;
@@ -10,26 +10,6 @@ const CLOUD_SCALE_BOOST = 1.12;
 const CLOUD_SCALE_MIN = 0.35;
 const CLOUD_SCALE_MAX = 0.72;
 const CLOUD_SCALE_DEFAULT = 0.6;
-
-const MODELS = [
-  { name: "ChatGPT", file: "openai.svg" },
-  { name: "Claude", file: "claude.svg" },
-  { name: "Gemini", file: "gemini.svg" },
-  { name: "DeepSeek", file: "deepseek.svg" },
-  { name: "Grok", file: "grok.svg" },
-  { name: "Qwen", file: "qwen.svg" },
-  { name: "Mistral", file: "mistral.svg" },
-  { name: "Kimi", file: "kimi.svg" },
-  { name: "Gemma", file: "gemma.svg" },
-  { name: "GLM", file: "glmv.svg" },
-  { name: "MiniMax", file: "minimax.svg" },
-  { name: "Command", file: "commanda.svg" },
-  { name: "Doubao", file: "doubao.svg" },
-  { name: "Hunyuan", file: "hunyuan.svg" },
-  { name: "ERNIE", file: "wenxin.svg" },
-  { name: "Spark", file: "spark.svg" },
-  { name: "Nova", file: "nova.svg" }
-];
 
 function createItemEl(model) {
   const item = document.createElement("span");

@@ -1,0 +1,57 @@
+<section class="screen screen--orbit">
+  <div class="orbit-stage">
+    <div class="orbit-rig">
+      <div class="orbit-core-glow" aria-hidden="true"></div>
+      <div class="orbit-cloud-host" aria-hidden="true"></div>
+      <svg class="orbit-rings" viewBox="-250 -250 500 500" aria-hidden="true">
+        <defs>
+          <linearGradient id="orbit-inner-grad" gradientUnits="userSpaceOnUse" x1="-61" y1="-90" x2="61" y2="-90">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+            <stop offset="50%" stop-color="#ffffff" stop-opacity="0.88" />
+            <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+          </linearGradient>
+          <linearGradient id="orbit-outer-grad" gradientUnits="userSpaceOnUse" x1="-94" y1="-177" x2="94" y2="-177">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+            <stop offset="68%" stop-color="#ffffff" stop-opacity="0.72" />
+            <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+        <g class="orbit-spokes">
+          <line x1="0" y1="-108" x2="0" y2="-200" />
+          <line x1="76.4" y1="-76.4" x2="141.4" y2="-141.4" />
+          <line x1="-76.4" y1="-76.4" x2="-141.4" y2="-141.4" />
+          <line x1="108" y1="0" x2="200" y2="0" />
+          <line x1="-108" y1="0" x2="-200" y2="0" />
+          <line x1="76.4" y1="76.4" x2="141.4" y2="141.4" />
+          <line x1="-76.4" y1="76.4" x2="-141.4" y2="141.4" />
+        </g>
+        <circle class="orbit-ring orbit-ring--inner" cx="0" cy="0" r="108" />
+        <circle class="orbit-ring orbit-ring--outer" cx="0" cy="0" r="200" />
+        <g class="orbit-arc-outer">
+          <path d="M -93.9 -176.6 A 200 200 0 0 1 93.9 -176.6" stroke="url(#orbit-outer-grad)" />
+        </g>
+        <g class="orbit-arc-inner">
+          <path d="M -60.4 -89.5 A 108 108 0 0 1 60.4 -89.5" stroke="url(#orbit-inner-grad)" />
+        </g>
+      </svg>
+      <div class="orbit-track" role="group" aria-label="Supported AI models"></div>
+    </div>
+  </div>
+  <div class="orbit-footer">
+    <span class="orbit-badge">ANY MODEL</span>
+    <h1 class="orbit-headline">
+      <span class="orbit-line">
+        <span class="orbit-muted">Works with</span>
+        <span class="orbit-brand" aria-live="polite">
+          <span class="orbit-brand__slot is-current">ChatGPT</span>
+          <span class="orbit-brand__slot" aria-hidden="true"></span>
+        </span>
+        <span class="orbit-muted">out of the box —</span>
+      </span>
+      <span class="orbit-line">
+        <span class="orbit-muted">every output becomes</span>
+        <span class="orbit-ink">real project files.</span>
+      </span>
+    </h1>
+  </div>
+</section>
