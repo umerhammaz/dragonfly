@@ -51,38 +51,6 @@ const OUTER_HEAD_OFFSET_DEG = 15;
 const SPEED_DAMP = 7;
 const MAX_DT = 0.05;
 
-
-const STAR_SEED = 0x5c3e9a1f;
-const STAR_TOTAL = 120;
-const MOBILE_STAR_RATIO = 0.65;
-const STAR_FAR_SHARE = 0.52;
-const STAR_MID_SHARE = 0.36;
-const STAR_DPR_CAP = 1.5;
-const STAR_DRIFT_RAD_PER_SEC = 0.0045;
-const STAR_CLUSTER_CENTERS = [
-  { x: 0.16, y: 0.18, s: 0.14 },
-  { x: 0.84, y: 0.18, s: 0.14 },
-  { x: 0.12, y: 0.56, s: 0.15 },
-  { x: 0.88, y: 0.56, s: 0.15 }
-];
-const STAR_ORB_CLEAR_RATIO = 0.52;
-const STAR_ORB_SOFT_RATIO = 0.42;
-const STAR_ORB_MIN_ALPHA = 0.18;
-const STAR_FOOTER_FADE_MARGIN = 18;
-
-const STREAK_POOL_SIZE = 3;
-const STREAK_INITIAL_DELAY_MIN = 0.7;
-const STREAK_INITIAL_DELAY_SPAN = 1.1;
-const STREAK_GAP_MIN = 2.2;
-const STREAK_GAP_SPAN = 2.8;
-const STREAK_CAPTURE_SHARE = 0.35;
-const STREAK_DUR_MIN = 0.72;
-const STREAK_DUR_SPAN = 0.36;
-const STREAK_SEGMENTS = 8;
-const STREAK_GRAZE_ALPHA = 0.64;
-const STREAK_CAPTURE_ALPHA = 0.52;
-const STREAK_TAIL_SPAN = 0.44;
-
 const INTERACT_VIS_MIN = 0.15;
 const MASK_VIS_GAIN = 3.5;
 const BASE_NODE_SCALE = 0.78;
@@ -108,16 +76,6 @@ function initialsOf(name) {
   const words = name.trim().split(/\s+/);
   if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase();
   return name.slice(0, 2).toUpperCase();
-}
-
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), a | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 function quadPoint(ax, ay, cx, cy, bx, by, t, out) {
@@ -156,8 +114,6 @@ function createSlot(index) {
 }
 
 export function mount(stage) {
-  const starCanvas = stage.querySelector(".orbit-stars");
-  const starCtx = starCanvas ? starCanvas.getContext("2d") : null;
   const rig = stage.querySelector(".orbit-rig");
   const cloudHost = stage.querySelector(".orbit-cloud-host");
   const track = stage.querySelector(".orbit-track");
@@ -316,15 +272,12 @@ export function mount(stage) {
     glow: 0
   }));
 
+  const pulsePt = { x: 0, y: 0 };
+
   let rigW = 0;
-  let rigH = 0;
   let orbitR = 650;
   let orbitCy = 780;
-  let orbCenterY = 340;
-  let orbSize = 240;
   let orbOffsetY = -430;
-  let footerTopY = 560;
-  let footerSpan = 120;
   let fullVisRad = 56 * DEG_TO_RAD;
   let hideVisRad = 84 * DEG_TO_RAD;
   let slotStepRad = TAU / SLOT_COUNT;
@@ -353,258 +306,6 @@ export function mount(stage) {
   let lastNow = 0;
   let visible = !document.hidden;
   let intersecting = true;
-
-  const starRng = mulberry32(STAR_SEED);
-  const stars = [];
-  for (let i = 0; i < STAR_TOTAL; i++) {
-    const rTier = i / STAR_TOTAL;
-    const tier = rTier < STAR_FAR_SHARE ? 0 : rTier < STAR_FAR_SHARE + STAR_MID_SHARE ? 1 : 2;
-    let nx = starRng();
-    let ny = starRng();
-    if (tier < 2 && starRng() < 0.52) {
-      const c = STAR_CLUSTER_CENTERS[(starRng() * STAR_CLUSTER_CENTERS.length) | 0];
-      const gaussX = (starRng() + starRng() + starRng() - 1.5) * 0.68;
-      const gaussY = (starRng() + starRng() + starRng() - 1.5) * 0.68;
-      nx = clamp(c.x + gaussX * c.s, 0.02, 0.98);
-      ny = clamp(c.y + gaussY * c.s, 0.02, 0.96);
-    }
-    const twinkles = tier === 1 ? starRng() < 0.58 : tier === 0 ? starRng() < 0.35 : false;
-    const isGlint = tier === 1 && starRng() < 0.28;
-    stars.push({
-      tier,
-      nx,
-      ny,
-      size: tier === 0 ? 0.72 + starRng() * 0.48 : tier === 1 ? 1.0 + Math.pow(starRng(), 1.6) * 0.65 : 1.5 + starRng() * 0.95,
-      baseAlpha: tier === 0 ? 0.11 + starRng() * 0.19 : tier === 1 ? 0.24 + Math.pow(starRng(), 1.4) * 0.34 : 0.1 + starRng() * 0.14,
-      glintArm: isGlint ? 3.4 + starRng() * 2.4 : 0,
-      twinkles,
-      phase: starRng() * TAU,
-      twinkleSpeed: twinkles ? 0.45 + starRng() * 0.8 : 0,
-      driftX: tier === 2 ? (starRng() - 0.5) * 4.5 : 0,
-      driftY: tier === 2 ? (starRng() - 0.5) * 3.0 : 0
-    });
-  }
-
-  const streakPool = Array.from({ length: STREAK_POOL_SIZE }, () => ({
-    active: false,
-    x0: 0,
-    y0: 0,
-    cx: 0,
-    cy: 0,
-    x1: 0,
-    y1: 0,
-    peakAlpha: STREAK_GRAZE_ALPHA,
-    elapsed: 0,
-    dur: 0.85
-  }));
-  const ptA = { x: 0, y: 0 };
-  const ptB = { x: 0, y: 0 };
-
-  let starCssW = 0;
-  let starCssH = 0;
-  let starDpr = 1;
-  let starClock = 0;
-  let nextStreakIn = STREAK_INITIAL_DELAY_MIN + Math.random() * STREAK_INITIAL_DELAY_SPAN;
-
-  const resizeStars = (w, h) => {
-    if (!starCanvas || !starCtx || !w || !h) return;
-    starDpr = Math.min(window.devicePixelRatio || 1, STAR_DPR_CAP);
-    const cw = Math.max(1, Math.round(w * starDpr));
-    const ch = Math.max(1, Math.round(h * starDpr));
-    if (starCanvas.width !== cw || starCanvas.height !== ch) {
-      starCanvas.width = cw;
-      starCanvas.height = ch;
-    }
-    starCssW = w;
-    starCssH = h;
-  };
-
-  const spawnStreak = (slot) => {
-    if (starCssW < 140 || starCssH < 140) return;
-    const dir = Math.random() < 0.5 ? 1 : -1;
-    const capture = Math.random() < STREAK_CAPTURE_SHARE;
-    const orbX = starCssW * 0.5;
-    const startX = dir > 0 ? starCssW * (0.04 + Math.random() * 0.24) : starCssW * (0.72 + Math.random() * 0.24);
-    const startY = starCssH * (0.05 + Math.random() * 0.25);
-
-    if (capture) {
-      const aimAng = (dir > 0 ? -1 : 1) * (0.35 + Math.random() * 0.85);
-      const endR = orbSize * 0.62;
-      const endX = orbX + Math.sin(aimAng) * endR;
-      const endY = orbCenterY - Math.cos(aimAng) * endR;
-      const midX = (startX + endX) * 0.5;
-      const midY = (startY + endY) * 0.5;
-      slot.x0 = startX;
-      slot.y0 = startY;
-      slot.cx = midX + dir * 24;
-      slot.cy = midY - 38 - Math.random() * 26;
-      slot.x1 = endX;
-      slot.y1 = endY;
-      slot.peakAlpha = STREAK_CAPTURE_ALPHA;
-    } else {
-      const span = Math.max(150, Math.min(starCssW, starCssH) * (0.24 + Math.random() * 0.14));
-      const ang = (12 + Math.random() * 14) * DEG_TO_RAD;
-      const endX = startX + dir * Math.cos(ang) * span;
-      const endY = startY + Math.sin(ang) * span;
-      const midX = (startX + endX) * 0.5;
-      const midY = (startY + endY) * 0.5;
-      // Bend gently toward the central orb's gravitational well.
-      const pull = 0.16 + Math.random() * 0.08;
-      slot.x0 = startX;
-      slot.y0 = startY;
-      slot.cx = midX + (orbX - midX) * pull;
-      slot.cy = midY + (orbCenterY - midY) * pull;
-      slot.x1 = endX;
-      slot.y1 = endY;
-      slot.peakAlpha = STREAK_GRAZE_ALPHA;
-    }
-
-    slot.active = true;
-    slot.elapsed = 0;
-    slot.dur = STREAK_DUR_MIN + Math.random() * STREAK_DUR_SPAN;
-  };
-
-  const drawStars = (dt) => {
-    if (!starCtx || !starCssW || !starCssH) return;
-    starCtx.setTransform(starDpr, 0, 0, starDpr, 0, 0);
-    starCtx.clearRect(0, 0, starCssW, starCssH);
-
-    const staticMode = reducedMotion.matches;
-    if (!staticMode && dt > 0) starClock += dt;
-
-    const orbX = starCssW * 0.5;
-    const innerR = orbSize * STAR_ORB_CLEAR_RATIO;
-    const spanR = Math.max(1, orbSize * STAR_ORB_SOFT_RATIO);
-    const activeCount = starCssW <= MOBILE_BP ? Math.round(stars.length * MOBILE_STAR_RATIO) : stars.length;
-    const driftAng = staticMode ? 0 : starClock * STAR_DRIFT_RAD_PER_SEC;
-    const cosDrift = Math.cos(driftAng);
-    const sinDrift = Math.sin(driftAng);
-
-    for (let i = 0; i < activeCount; i++) {
-      const st = stars[i];
-      let sx = st.nx * starCssW;
-      let sy = st.ny * starCssH;
-
-      if (st.tier === 0 && driftAng !== 0) {
-        const dx = sx - orbX;
-        const dy = sy - orbitCy;
-        sx = orbX + dx * cosDrift - dy * sinDrift;
-        sy = orbitCy + dx * sinDrift + dy * cosDrift;
-      } else if (st.tier === 2 && !staticMode) {
-        sx = ((sx + starClock * st.driftX) % starCssW + starCssW) % starCssW;
-        sy = ((sy + starClock * st.driftY) % starCssH + starCssH) % starCssH;
-      }
-
-
-      if (sx < -6 || sx > starCssW + 6 || sy < -6 || sy > starCssH + 6) continue;
-
-      const dist = Math.hypot(sx - orbX, sy - orbCenterY);
-      const tOrb = clamp((dist - innerR) / spanR, 0, 1);
-      const orbFade = STAR_ORB_MIN_ALPHA + (1 - STAR_ORB_MIN_ALPHA) * (tOrb * tOrb * (3 - 2 * tOrb));
-      const footFade = sy <= footerTopY ? 1 : Math.max(0.1, 1 - (sy - footerTopY) / footerSpan);
-      const tw = !staticMode && st.twinkles
-        ? 0.58 + 0.42 * (0.5 + 0.5 * Math.sin(starClock * st.twinkleSpeed + st.phase))
-        : 1;
-      const alpha = st.baseAlpha * orbFade * footFade * tw;
-      if (alpha <= 0.008) continue;
-
-      if (st.tier === 2) {
-        starCtx.fillStyle = `rgba(255,255,255,${(alpha * 0.48).toFixed(3)})`;
-        starCtx.beginPath();
-        starCtx.arc(sx, sy, st.size * 1.55, 0, TAU);
-        starCtx.fill();
-        starCtx.fillStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
-        starCtx.beginPath();
-        starCtx.arc(sx, sy, st.size * 0.72, 0, TAU);
-        starCtx.fill();
-      } else if (st.glintArm > 0) {
-        const arm = st.glintArm;
-        starCtx.fillStyle = `rgba(255,255,255,${(alpha * 0.24).toFixed(3)})`;
-        starCtx.beginPath();
-        starCtx.arc(sx, sy, st.size * 1.85, 0, TAU);
-        starCtx.fill();
-        starCtx.strokeStyle = `rgba(255,255,255,${(alpha * 0.62).toFixed(3)})`;
-        starCtx.lineWidth = 0.75;
-        starCtx.beginPath();
-        starCtx.moveTo(sx - arm, sy);
-        starCtx.lineTo(sx + arm, sy);
-        starCtx.moveTo(sx, sy - arm);
-        starCtx.lineTo(sx, sy + arm);
-        starCtx.stroke();
-        starCtx.fillStyle = `rgba(255,255,255,${Math.min(1, alpha * 1.25).toFixed(3)})`;
-        starCtx.beginPath();
-        starCtx.arc(sx, sy, st.size * 0.74, 0, TAU);
-        starCtx.fill();
-      } else {
-        starCtx.fillStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
-        starCtx.beginPath();
-        starCtx.arc(sx, sy, st.size * 0.72, 0, TAU);
-        starCtx.fill();
-      }
-    }
-
-    if (staticMode) {
-      for (const s of streakPool) s.active = false;
-      return;
-    }
-
-    if (dt > 0) {
-      nextStreakIn -= dt;
-      if (nextStreakIn <= 0) {
-        const freeSlot = streakPool.find((s) => !s.active);
-        if (freeSlot) spawnStreak(freeSlot);
-        nextStreakIn = STREAK_GAP_MIN + Math.random() * STREAK_GAP_SPAN;
-      }
-    }
-
-    starCtx.lineCap = "round";
-    for (let i = 0; i < streakPool.length; i++) {
-      const s = streakPool[i];
-      if (!s.active) continue;
-      if (dt > 0) s.elapsed += dt;
-      if (s.elapsed >= s.dur) {
-        s.active = false;
-        continue;
-      }
-      const p = s.elapsed / s.dur;
-      const tHead = 1 - Math.pow(1 - p, 2.1);
-      const env = Math.sin(Math.PI * p);
-      const tailSpan = STREAK_TAIL_SPAN * Math.sin(Math.PI * Math.min(1, p * 1.12));
-      const tTail = Math.max(0, tHead - tailSpan);
-
-      if (tHead - tTail > 0.005) {
-        quadPoint(s.x0, s.y0, s.cx, s.cy, s.x1, s.y1, tTail, ptA);
-        for (let seg = 1; seg <= STREAK_SEGMENTS; seg++) {
-          const u = seg / STREAK_SEGMENTS;
-          const t = tTail + (tHead - tTail) * u;
-          quadPoint(s.x0, s.y0, s.cx, s.cy, s.x1, s.y1, t, ptB);
-          const segAlpha = s.peakAlpha * env * Math.pow(u, 1.85);
-          if (segAlpha > 0.004) {
-            starCtx.strokeStyle = `rgba(255,255,255,${segAlpha.toFixed(3)})`;
-            starCtx.lineWidth = 0.5 + u * 1.35;
-            starCtx.beginPath();
-            starCtx.moveTo(ptA.x, ptA.y);
-            starCtx.lineTo(ptB.x, ptB.y);
-            starCtx.stroke();
-          }
-          ptA.x = ptB.x;
-          ptA.y = ptB.y;
-        }
-      } else {
-        quadPoint(s.x0, s.y0, s.cx, s.cy, s.x1, s.y1, tHead, ptB);
-      }
-
-      const headAlpha = Math.min(1, s.peakAlpha * 1.45 * env);
-      starCtx.fillStyle = `rgba(255,255,255,${(headAlpha * 0.32).toFixed(3)})`;
-      starCtx.beginPath();
-      starCtx.arc(ptB.x, ptB.y, 4.2, 0, TAU);
-      starCtx.fill();
-      starCtx.fillStyle = `rgba(255,255,255,${headAlpha.toFixed(3)})`;
-      starCtx.beginPath();
-      starCtx.arc(ptB.x, ptB.y, 1.45, 0, TAU);
-      starCtx.fill();
-    }
-  };
 
   const resolveActiveK = () => {
     if (lockedK !== null) return lockedK;
@@ -747,14 +448,14 @@ export function mount(stage) {
     let tailD = "";
     for (let s = 0; s <= PULSE_TAIL_STEPS; s++) {
       const t = uTail + ((uHead - uTail) * s) / PULSE_TAIL_STEPS;
-      quadPoint(ex, ey, cqx, cqy, 0, orbOffsetY, t, ptA);
-      tailD += (s === 0 ? "M " : " L ") + ptA.x.toFixed(1) + " " + ptA.y.toFixed(1);
+      quadPoint(ex, ey, cqx, cqy, 0, orbOffsetY, t, pulsePt);
+      tailD += (s === 0 ? "M " : " L ") + pulsePt.x.toFixed(1) + " " + pulsePt.y.toFixed(1);
     }
     pulseTail.setAttribute("d", tailD);
     pulseTail.style.strokeOpacity = (PULSE_TAIL_ALPHA * env).toFixed(3);
 
-    pulseHead.setAttribute("cx", ptA.x.toFixed(1));
-    pulseHead.setAttribute("cy", ptA.y.toFixed(1));
+    pulseHead.setAttribute("cx", pulsePt.x.toFixed(1));
+    pulseHead.setAttribute("cy", pulsePt.y.toFixed(1));
     pulseHead.style.opacity = (PULSE_HEAD_ALPHA * env).toFixed(3);
   };
 
@@ -768,7 +469,6 @@ export function mount(stage) {
       phase += speed * dt;
       outerArcDeg = (outerArcDeg + OUTER_ARC_DEG_PER_SEC * dt) % 360;
     }
-
 
     const activeK = resolveActiveK();
     const visSpan = Math.max(0.05, hideVisRad - fullVisRad);
@@ -829,7 +529,6 @@ export function mount(stage) {
 
     updateStrings(dt, staticMode, activeSlot);
     setBrandName(activeModelIdx);
-    drawStars(dt);
   };
 
   const stopLoop = () => {
@@ -947,7 +646,6 @@ export function mount(stage) {
     if (!w || !h) return;
 
     rigW = w;
-    rigH = h;
     const nodeSize = parseFloat(getComputedStyle(rig).getPropertyValue("--node-size")) || 56;
     const cx = w * 0.5;
     const yTop = Math.max(nodeSize * 0.56 + 10, Math.round(h * APEX_Y_RATIO));
@@ -968,15 +666,13 @@ export function mount(stage) {
     const footerH = footer ? footer.offsetHeight : 120;
     const apexBottom = yTop + nodeSize * 0.52;
     const openSpace = Math.max(120, h - footerH - apexBottom);
-    orbCenterY = Math.round(apexBottom + openSpace * CLOUD_CENTER_RATIO);
-    orbSize = Math.max(120, Math.min(openSpace * 0.86, w * 0.46));
-    orbOffsetY = orbCenterY - orbitCy;
-    footerTopY = h - footerH - STAR_FOOTER_FADE_MARGIN;
-    footerSpan = Math.max(24, footerH);
+    const cloudCy = Math.round(apexBottom + openSpace * CLOUD_CENTER_RATIO);
+    const cloudSize = Math.max(120, Math.min(openSpace * 0.86, w * 0.46));
+    orbOffsetY = cloudCy - orbitCy;
 
     rig.style.setProperty("--orbit-cy", `${orbitCy.toFixed(2)}px`);
-    rig.style.setProperty("--orbit-cloud-cy", `${orbCenterY}px`);
-    rig.style.setProperty("--orbit-cloud-scale", (orbSize / CLOUD_LAYOUT_SIZE).toFixed(4));
+    rig.style.setProperty("--orbit-cloud-cy", `${cloudCy}px`);
+    rig.style.setProperty("--orbit-cloud-scale", (cloudSize / CLOUD_LAYOUT_SIZE).toFixed(4));
 
     if (ringsSvg) {
       ringsSvg.setAttribute("viewBox", `${-cx} ${-orbitCy} ${w} ${h}`);
@@ -1001,7 +697,7 @@ export function mount(stage) {
     }
     if (spokeFade) {
       spokeFade.setAttribute("cy", orbOffsetY.toFixed(2));
-      spokeFade.setAttribute("r", Math.max(80, orbSize * 0.62).toFixed(2));
+      spokeFade.setAttribute("r", Math.max(80, cloudSize * 0.62).toFixed(2));
     }
 
     const r2Diff = orbitR * orbitR - orbOffsetY * orbOffsetY;
@@ -1023,7 +719,6 @@ export function mount(stage) {
       sp.anchorAngle = Math.atan2(x2, -y2);
     }
 
-    resizeStars(w, h);
     measureBrandWidths();
     paint(0);
   };
@@ -1075,6 +770,5 @@ export function mount(stage) {
     intersectionObserver.disconnect();
     if (audioCtx) audioCtx.close();
     fx?.destroy();
-    if (starCanvas) starCanvas.width = 0;
   };
 }

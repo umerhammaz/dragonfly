@@ -17,15 +17,6 @@
   z-index: 1;
 }
 
-.orbit-stars {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 0;
-}
-
 .orbit-rig {
   --node-size: clamp(44px, min(5.2cqi, 10cqb), 70px);
   --orbit-cy: 112%;
