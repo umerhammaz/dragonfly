@@ -14,18 +14,37 @@
             <rect x="-680" y="-780" width="1360" height="680" fill="url(#orbit-spoke-fade)" />
           </mask>
         </defs>
-        <g class="orbit-spokes" mask="url(#orbit-spoke-mask)">
-          <line x1="0" y1="-430" x2="0" y2="-650" />
-          <line x1="0" y1="-430" x2="260" y2="-595" />
-          <line x1="0" y1="-430" x2="-260" y2="-595" />
-          <line x1="0" y1="-430" x2="540" y2="-360" />
-          <line x1="0" y1="-430" x2="-540" y2="-360" />
-          <line x1="0" y1="-430" x2="640" y2="-110" />
-          <line x1="0" y1="-430" x2="-640" y2="-110" />
+        <g class="orbit-arch">
+          <circle class="orbit-ring orbit-ring--echo" cx="0" cy="0" r="705" />
+          <circle class="orbit-ring orbit-ring--inner" cx="0" cy="0" r="545" />
+          <path class="orbit-ticks" d="" />
         </g>
-        <circle class="orbit-ring orbit-ring--outer" cx="0" cy="0" r="650" />
-        <circle class="orbit-glint orbit-glint--tail" cx="0" cy="0" r="650" pathLength="360" />
-        <circle class="orbit-glint orbit-glint--head" cx="0" cy="0" r="650" pathLength="360" />
+        <g class="orbit-plane">
+          <g class="orbit-spokes" mask="url(#orbit-spoke-mask)">
+            <path class="orbit-spoke" d="" />
+            <path class="orbit-spoke" d="" />
+            <path class="orbit-spoke" d="" />
+            <path class="orbit-spoke" d="" />
+            <path class="orbit-spoke" d="" />
+            <path class="orbit-spoke" d="" />
+            <path class="orbit-spoke" d="" />
+            <path class="orbit-conduit" d="" />
+            <path class="orbit-pulse-tail" d="" />
+            <circle class="orbit-pulse-head" cx="0" cy="0" r="1.7" />
+          </g>
+          <circle class="orbit-ring orbit-ring--outer" cx="0" cy="0" r="650" />
+          <circle class="orbit-glint orbit-glint--tail" cx="0" cy="0" r="650" pathLength="360" />
+          <circle class="orbit-glint orbit-glint--head" cx="0" cy="0" r="650" pathLength="360" />
+          <g class="orbit-anchors">
+            <circle class="orbit-anchor" cx="0" cy="0" r="1.4" />
+            <circle class="orbit-anchor" cx="0" cy="0" r="1.4" />
+            <circle class="orbit-anchor" cx="0" cy="0" r="1.4" />
+            <circle class="orbit-anchor" cx="0" cy="0" r="1.4" />
+            <circle class="orbit-anchor" cx="0" cy="0" r="1.4" />
+            <circle class="orbit-anchor" cx="0" cy="0" r="1.4" />
+            <circle class="orbit-anchor" cx="0" cy="0" r="1.4" />
+          </g>
+        </g>
       </svg>
       <div class="orbit-track" role="group" aria-label="Supported AI models"></div>
     </div>

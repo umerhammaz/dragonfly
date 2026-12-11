@@ -31,6 +31,8 @@
   --orbit-cy: 112%;
   --orbit-cloud-cy: 51%;
   --orbit-cloud-scale: 0.6;
+  --px-core: 0px;
+  --py-core: 0px;
   position: absolute;
   inset: 0;
   z-index: 1;
@@ -43,10 +45,25 @@
   top: var(--orbit-cloud-cy);
   width: 640px;
   height: 640px;
-  transform: translate(-50%, -50%) scale(var(--orbit-cloud-scale));
+  transform: translate(calc(-50% + var(--px-core)), calc(-50% + var(--py-core))) scale(var(--orbit-cloud-scale));
   transform-origin: center;
   pointer-events: none;
   z-index: 1;
+  will-change: transform;
+}
+
+.orbit-cloud-host::before {
+  content: "";
+  position: absolute;
+  inset: -14%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(0, 0, 0, 0.84) 0%,
+    rgba(0, 0, 0, 0.42) 44%,
+    transparent 74%
+  );
+  pointer-events: none;
 }
 
 .orbit-rings {
@@ -73,16 +90,59 @@
   );
 }
 
-.orbit-spokes line {
-  stroke: rgba(255, 255, 255, 0.055);
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
-}
-
+.orbit-ticks,
+.orbit-spoke,
+.orbit-conduit,
+.orbit-pulse-tail,
 .orbit-ring,
 .orbit-glint {
   fill: none;
   vector-effect: non-scaling-stroke;
+}
+
+.orbit-ticks {
+  stroke: rgba(255, 255, 255, 0.055);
+  stroke-width: 1;
+}
+
+.orbit-spoke {
+  stroke: #ffffff;
+  stroke-opacity: 0.048;
+  stroke-width: 1;
+}
+
+.orbit-conduit {
+  stroke: #ffffff;
+  stroke-opacity: 0;
+  stroke-width: 1.1;
+  stroke-linecap: round;
+}
+
+.orbit-pulse-tail {
+  stroke: #ffffff;
+  stroke-opacity: 0;
+  stroke-width: 1.45;
+  stroke-linecap: round;
+}
+
+.orbit-pulse-head {
+  fill: #ffffff;
+  opacity: 0;
+}
+
+.orbit-anchor {
+  fill: #ffffff;
+  opacity: 0.14;
+}
+
+.orbit-ring--echo {
+  stroke: rgba(255, 255, 255, 0.032);
+  stroke-width: 1;
+}
+
+.orbit-ring--inner {
+  stroke: rgba(255, 255, 255, 0.052);
+  stroke-width: 1;
 }
 
 .orbit-ring--outer {
@@ -111,6 +171,7 @@
   inset: 0;
   pointer-events: none;
   z-index: 3;
+  will-change: transform;
 }
 
 .orbit-node {
@@ -318,6 +379,10 @@
 @media (max-width: 768px) {
   .orbit-rig {
     --node-size: clamp(38px, min(12.5cqi, 10cqb), 52px);
+  }
+
+  .orbit-ring--echo {
+    display: none;
   }
 
   .orbit-footer {
