@@ -51,13 +51,6 @@ const OUTER_HEAD_OFFSET_DEG = 15;
 const SPEED_DAMP = 7;
 const MAX_DT = 0.05;
 
-const PARALLAX_DAMP = 4.2;
-const PARALLAX_ARCH_X = 2.6;
-const PARALLAX_ARCH_Y = 1.9;
-const PARALLAX_CORE_X = 6.0;
-const PARALLAX_CORE_Y = 4.2;
-const PARALLAX_NODE_X = 10.0;
-const PARALLAX_NODE_Y = 7.0;
 
 const STAR_SEED = 0x5c3e9a1f;
 const STAR_TOTAL = 88;
@@ -66,11 +59,6 @@ const STAR_FAR_SHARE = 0.54;
 const STAR_MID_SHARE = 0.34;
 const STAR_DPR_CAP = 1.5;
 const STAR_DRIFT_RAD_PER_SEC = 0.0045;
-const STAR_PARALLAX = [
-  { x: -2.2, y: -1.5 },
-  { x: 4.2, y: 3.0 },
-  { x: 11.5, y: 8.2 }
-];
 const STAR_CLUSTER_CENTERS = [
   { x: 0.16, y: 0.18, s: 0.14 },
   { x: 0.84, y: 0.18, s: 0.14 },
@@ -170,8 +158,6 @@ export function mount(stage) {
   const cloudHost = stage.querySelector(".orbit-cloud-host");
   const track = stage.querySelector(".orbit-track");
   const ringsSvg = stage.querySelector(".orbit-rings");
-  const archLayer = stage.querySelector(".orbit-arch");
-  const planeLayer = stage.querySelector(".orbit-plane");
   const echoRing = stage.querySelector(".orbit-ring--echo");
   const outerRing = stage.querySelector(".orbit-ring--outer");
   const outerTail = stage.querySelector(".orbit-glint--tail");
@@ -348,10 +334,6 @@ export function mount(stage) {
   let hoverTimer = 0;
   let lockTimer = 0;
 
-  let ptrGoalX = 0;
-  let ptrGoalY = 0;
-  let ptrX = 0;
-  let ptrY = 0;
   let ptrStageX = 0;
   let ptrStageY = 0;
   let ptrInside = false;
@@ -496,7 +478,6 @@ export function mount(stage) {
 
     for (let i = 0; i < activeCount; i++) {
       const st = stars[i];
-      const par = STAR_PARALLAX[st.tier];
       let sx = st.nx * starCssW;
       let sy = st.ny * starCssH;
 
@@ -510,8 +491,6 @@ export function mount(stage) {
         sy = ((sy + starClock * st.driftY) % starCssH + starCssH) % starCssH;
       }
 
-      sx += ptrX * par.x;
-      sy += ptrY * par.y;
 
       if (sx < -6 || sx > starCssW + 6 || sy < -6 || sy > starCssH + 6) continue;
 
@@ -631,9 +610,9 @@ export function mount(stage) {
     return autoK;
   };
 
-  const updateStrings = (dt, staticMode, activeSlot, corePx, corePy, nodePx, nodePy) => {
-    const pmx = ptrStageX - rigW * 0.5 - corePx;
-    const pmy = ptrStageY - orbitCy - corePy;
+  const updateStrings = (dt, staticMode, activeSlot) => {
+    const pmx = ptrStageX - rigW * 0.5;
+    const pmy = ptrStageY - orbitCy;
     const useCursor = ptrInside && !staticMode && finePointer.matches && rigW > MOBILE_BP;
     const glowStep = dt > 0 ? 1 - Math.exp(-SPOKE_GLOW_DAMP * dt) : 1;
     const magnetWindow = Math.min(MAGNET_WINDOW_RAD, slotStepRad * 0.65);
@@ -722,8 +701,8 @@ export function mount(stage) {
       conduitVis += (targetVis - conduitVis) * (1 - Math.exp(-CONDUIT_TRACK_DAMP * dt));
     }
 
-    const ex = Math.sin(conduitAng) * orbitR + (nodePx - corePx);
-    const ey = -Math.cos(conduitAng) * orbitR + (nodePy - corePy);
+    const ex = Math.sin(conduitAng) * orbitR;
+    const ey = -Math.cos(conduitAng) * orbitR;
     const dx = ex;
     const dy = ey - orbOffsetY;
     const cLen = Math.hypot(dx, dy) || 1;
@@ -782,28 +761,6 @@ export function mount(stage) {
       outerArcDeg = (outerArcDeg + OUTER_ARC_DEG_PER_SEC * dt) % 360;
     }
 
-    const allowParallax = !staticMode && finePointer.matches && rigW > MOBILE_BP;
-    if (!allowParallax) {
-      ptrX = 0;
-      ptrY = 0;
-    } else if (dt > 0) {
-      const pStep = 1 - Math.exp(-PARALLAX_DAMP * dt);
-      ptrX += (ptrGoalX - ptrX) * pStep;
-      ptrY += (ptrGoalY - ptrY) * pStep;
-    }
-
-    const archPx = ptrX * PARALLAX_ARCH_X;
-    const archPy = ptrY * PARALLAX_ARCH_Y;
-    const corePx = ptrX * PARALLAX_CORE_X;
-    const corePy = ptrY * PARALLAX_CORE_Y;
-    const nodePx = ptrX * PARALLAX_NODE_X;
-    const nodePy = ptrY * PARALLAX_NODE_Y;
-
-    if (archLayer) archLayer.setAttribute("transform", `translate(${archPx.toFixed(2)} ${archPy.toFixed(2)})`);
-    if (planeLayer) planeLayer.setAttribute("transform", `translate(${corePx.toFixed(2)} ${corePy.toFixed(2)})`);
-    rig.style.setProperty("--px-core", `${corePx.toFixed(2)}px`);
-    rig.style.setProperty("--py-core", `${corePy.toFixed(2)}px`);
-    track.style.transform = `translate3d(${nodePx.toFixed(2)}px, ${nodePy.toFixed(2)}px, 0)`;
 
     const activeK = resolveActiveK();
     const visSpan = Math.max(0.05, hideVisRad - fullVisRad);
@@ -860,7 +817,7 @@ export function mount(stage) {
       outerHead.style.strokeDashoffset = (-(outerArcDeg + OUTER_HEAD_OFFSET_DEG)).toFixed(2);
     }
 
-    updateStrings(dt, staticMode, activeSlot, corePx, corePy, nodePx, nodePy);
+    updateStrings(dt, staticMode, activeSlot);
     setBrandName(activeModelIdx);
     drawStars(dt);
   };
@@ -964,14 +921,10 @@ export function mount(stage) {
     ptrInside = rx >= 0 && rx <= rect.width && ry >= 0 && ry <= rect.height;
     ptrStageX = rx;
     ptrStageY = ry;
-    ptrGoalX = clamp((rx / rect.width) * 2 - 1, -1, 1);
-    ptrGoalY = clamp((ry / rect.height) * 2 - 1, -1, 1);
   };
 
   const onPointerLeave = () => {
     ptrInside = false;
-    ptrGoalX = 0;
-    ptrGoalY = 0;
   };
 
   window.addEventListener("pointermove", onPointerMove, { passive: true, signal });

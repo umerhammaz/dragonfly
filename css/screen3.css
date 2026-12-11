@@ -31,8 +31,6 @@
   --orbit-cy: 112%;
   --orbit-cloud-cy: 51%;
   --orbit-cloud-scale: 0.6;
-  --px-core: 0px;
-  --py-core: 0px;
   position: absolute;
   inset: 0;
   z-index: 1;
@@ -45,11 +43,10 @@
   top: var(--orbit-cloud-cy);
   width: 640px;
   height: 640px;
-  transform: translate(calc(-50% + var(--px-core)), calc(-50% + var(--py-core))) scale(var(--orbit-cloud-scale));
+  transform: translate(-50%, -50%) scale(var(--orbit-cloud-scale));
   transform-origin: center;
   pointer-events: none;
   z-index: 1;
-  will-change: transform;
 }
 
 .orbit-cloud-host::before {
@@ -155,7 +152,6 @@
   inset: 0;
   pointer-events: none;
   z-index: 3;
-  will-change: transform;
 }
 
 .orbit-node {
