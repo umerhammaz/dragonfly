@@ -1,5 +1,6 @@
 import { LOGO_BASE, MODELS } from "./models.js";
 import { mountScreen2Cloud } from "./screen2-cloud.js";
+import { mountScreen3Bg } from "./screen3-bg.js";
 
 const TAU = Math.PI * 2;
 const HALF_PI = Math.PI / 2;
@@ -177,6 +178,20 @@ export function mount(stage) {
   const { signal } = controller;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
+
+  const frame = stage.closest(".app-frame");
+  let bgHost = null;
+  let bg = null;
+  if (frame) {
+    bgHost = document.createElement("div");
+    bgHost.className = "screen3-bg";
+    bgHost.setAttribute("aria-hidden", "true");
+    frame.insertBefore(bgHost, frame.firstChild);
+    bg = mountScreen3Bg(bgHost);
+    requestAnimationFrame(() => {
+      if (!destroyed && bgHost) bgHost.classList.add("is-ready");
+    });
+  }
 
   const fx = cloudHost ? mountScreen2Cloud(cloudHost, { externalTick: true }) : null;
   const knockoutStamp = createKnockoutStamp();
@@ -723,6 +738,13 @@ export function mount(stage) {
       }
     }
 
+    if (bg) {
+      const useParallax = ptrInside && !staticMode && finePointer.matches && rigW > MOBILE_BP;
+      const normX = useParallax && rigW > 0 ? clamp((ptrStageX / rigW) * 2 - 1, -1, 1) : 0;
+      const normY = useParallax && rigH > 0 ? clamp((ptrStageY / rigH) * 2 - 1, -1, 1) : 0;
+      bg.step(dt, normX, normY, staticMode);
+    }
+
     updateStrings(dt, staticMode, activeSlot);
     drawRings(staticMode);
     setBrandName(activeModelIdx);
@@ -780,6 +802,7 @@ export function mount(stage) {
   const lockSlot = (slot) => {
     if (slot.vis < INTERACT_VIS_MIN || slot.k === null) return;
     playTick();
+    bg?.triggerStreak();
     lockedK = slot.k;
     clearTimeout(lockTimer);
     lockTimer = setTimeout(() => {
@@ -893,6 +916,10 @@ export function mount(stage) {
     rig.style.setProperty("--orbit-cloud-cy", `${cloudCy}px`);
     rig.style.setProperty("--orbit-cloud-scale", (cloudSize / CLOUD_LAYOUT_SIZE).toFixed(4));
 
+    if (bg && frame) {
+      bg.setOrbZone(frame.clientWidth * 0.5, stage.offsetTop + cloudCy - stage.scrollTop, cloudSize * 0.52);
+    }
+
     if (ringsCanvas && ringsCtx) {
       ringsDpr = Math.min(window.devicePixelRatio || 1, DPR_CAP);
       const cw = Math.max(1, Math.round(w * ringsDpr));
@@ -984,6 +1011,8 @@ export function mount(stage) {
     resizeObserver.disconnect();
     intersectionObserver.disconnect();
     if (audioCtx) audioCtx.close();
+    bg?.destroy();
+    bgHost?.remove();
     fx?.destroy();
     if (ringsCanvas) ringsCanvas.width = 0;
   };
