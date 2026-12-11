@@ -53,10 +53,10 @@ const MAX_DT = 0.05;
 
 
 const STAR_SEED = 0x5c3e9a1f;
-const STAR_TOTAL = 88;
+const STAR_TOTAL = 120;
 const MOBILE_STAR_RATIO = 0.65;
-const STAR_FAR_SHARE = 0.54;
-const STAR_MID_SHARE = 0.34;
+const STAR_FAR_SHARE = 0.52;
+const STAR_MID_SHARE = 0.36;
 const STAR_DPR_CAP = 1.5;
 const STAR_DRIFT_RAD_PER_SEC = 0.0045;
 const STAR_CLUSTER_CENTERS = [
@@ -67,23 +67,24 @@ const STAR_CLUSTER_CENTERS = [
 ];
 const STAR_ORB_CLEAR_RATIO = 0.52;
 const STAR_ORB_SOFT_RATIO = 0.42;
-const STAR_ORB_MIN_ALPHA = 0.12;
+const STAR_ORB_MIN_ALPHA = 0.18;
 const STAR_FOOTER_FADE_MARGIN = 18;
 
-const STREAK_POOL_SIZE = 2;
-const STREAK_INITIAL_DELAY_MIN = 1.6;
-const STREAK_INITIAL_DELAY_SPAN = 2.2;
-const STREAK_GAP_MIN = 4.2;
-const STREAK_GAP_SPAN = 4.8;
+const STREAK_POOL_SIZE = 3;
+const STREAK_INITIAL_DELAY_MIN = 0.7;
+const STREAK_INITIAL_DELAY_SPAN = 1.1;
+const STREAK_GAP_MIN = 2.2;
+const STREAK_GAP_SPAN = 2.8;
 const STREAK_CAPTURE_SHARE = 0.35;
 const STREAK_DUR_MIN = 0.72;
 const STREAK_DUR_SPAN = 0.36;
 const STREAK_SEGMENTS = 8;
-const STREAK_GRAZE_ALPHA = 0.3;
-const STREAK_CAPTURE_ALPHA = 0.24;
-const STREAK_TAIL_SPAN = 0.42;
+const STREAK_GRAZE_ALPHA = 0.64;
+const STREAK_CAPTURE_ALPHA = 0.52;
+const STREAK_TAIL_SPAN = 0.44;
 
 const INTERACT_VIS_MIN = 0.15;
+const MASK_VIS_GAIN = 3.5;
 const BASE_NODE_SCALE = 0.78;
 const DEPTH_NODE_SCALE = 0.22;
 const ACTIVE_NODE_BOOST = 0.09;
@@ -147,8 +148,11 @@ function createSlot(index) {
   fallback.className = "orbit-node__fallback";
   fallback.setAttribute("aria-hidden", "true");
 
-  btn.append(img, fallback);
-  return { index, btn, img, fallback, k: null, modelIndex: -1, angle: 0, vis: 0 };
+  const wrap = document.createElement("span");
+  wrap.className = "orbit-node__wrap";
+  wrap.append(img, fallback);
+  btn.append(wrap);
+  return { index, btn, wrap, img, fallback, k: null, modelIndex: -1, angle: 0, vis: 0 };
 }
 
 export function mount(stage) {
@@ -364,15 +368,15 @@ export function mount(stage) {
       nx = clamp(c.x + gaussX * c.s, 0.02, 0.98);
       ny = clamp(c.y + gaussY * c.s, 0.02, 0.96);
     }
-    const twinkles = tier === 1 ? starRng() < 0.58 : tier === 0 ? starRng() < 0.3 : false;
-    const isGlint = tier === 1 && starRng() < 0.22;
+    const twinkles = tier === 1 ? starRng() < 0.58 : tier === 0 ? starRng() < 0.35 : false;
+    const isGlint = tier === 1 && starRng() < 0.28;
     stars.push({
       tier,
       nx,
       ny,
-      size: tier === 0 ? 0.55 + starRng() * 0.42 : tier === 1 ? 0.85 + Math.pow(starRng(), 1.8) * 0.55 : 1.35 + starRng() * 0.8,
-      baseAlpha: tier === 0 ? 0.05 + starRng() * 0.11 : tier === 1 ? 0.11 + Math.pow(starRng(), 1.5) * 0.18 : 0.045 + starRng() * 0.065,
-      glintArm: isGlint ? 2.6 + starRng() * 1.6 : 0,
+      size: tier === 0 ? 0.72 + starRng() * 0.48 : tier === 1 ? 1.0 + Math.pow(starRng(), 1.6) * 0.65 : 1.5 + starRng() * 0.95,
+      baseAlpha: tier === 0 ? 0.11 + starRng() * 0.19 : tier === 1 ? 0.24 + Math.pow(starRng(), 1.4) * 0.34 : 0.1 + starRng() * 0.14,
+      glintArm: isGlint ? 3.4 + starRng() * 2.4 : 0,
       twinkles,
       phase: starRng() * TAU,
       twinkleSpeed: twinkles ? 0.45 + starRng() * 0.8 : 0,
@@ -505,32 +509,36 @@ export function mount(stage) {
       if (alpha <= 0.008) continue;
 
       if (st.tier === 2) {
-        starCtx.fillStyle = `rgba(255,255,255,${(alpha * 0.42).toFixed(3)})`;
+        starCtx.fillStyle = `rgba(255,255,255,${(alpha * 0.48).toFixed(3)})`;
         starCtx.beginPath();
-        starCtx.arc(sx, sy, st.size * 1.45, 0, TAU);
+        starCtx.arc(sx, sy, st.size * 1.55, 0, TAU);
         starCtx.fill();
         starCtx.fillStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
         starCtx.beginPath();
-        starCtx.arc(sx, sy, st.size * 0.65, 0, TAU);
+        starCtx.arc(sx, sy, st.size * 0.72, 0, TAU);
         starCtx.fill();
       } else if (st.glintArm > 0) {
         const arm = st.glintArm;
-        starCtx.strokeStyle = `rgba(255,255,255,${(alpha * 0.45).toFixed(3)})`;
-        starCtx.lineWidth = 0.65;
+        starCtx.fillStyle = `rgba(255,255,255,${(alpha * 0.24).toFixed(3)})`;
+        starCtx.beginPath();
+        starCtx.arc(sx, sy, st.size * 1.85, 0, TAU);
+        starCtx.fill();
+        starCtx.strokeStyle = `rgba(255,255,255,${(alpha * 0.62).toFixed(3)})`;
+        starCtx.lineWidth = 0.75;
         starCtx.beginPath();
         starCtx.moveTo(sx - arm, sy);
         starCtx.lineTo(sx + arm, sy);
         starCtx.moveTo(sx, sy - arm);
         starCtx.lineTo(sx, sy + arm);
         starCtx.stroke();
-        starCtx.fillStyle = `rgba(255,255,255,${Math.min(1, alpha * 1.15).toFixed(3)})`;
+        starCtx.fillStyle = `rgba(255,255,255,${Math.min(1, alpha * 1.25).toFixed(3)})`;
         starCtx.beginPath();
-        starCtx.arc(sx, sy, st.size * 0.65, 0, TAU);
+        starCtx.arc(sx, sy, st.size * 0.74, 0, TAU);
         starCtx.fill();
       } else {
         starCtx.fillStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
         starCtx.beginPath();
-        starCtx.arc(sx, sy, st.size * 0.58, 0, TAU);
+        starCtx.arc(sx, sy, st.size * 0.72, 0, TAU);
         starCtx.fill();
       }
     }
@@ -573,7 +581,7 @@ export function mount(stage) {
           const segAlpha = s.peakAlpha * env * Math.pow(u, 1.85);
           if (segAlpha > 0.004) {
             starCtx.strokeStyle = `rgba(255,255,255,${segAlpha.toFixed(3)})`;
-            starCtx.lineWidth = 0.35 + u * 0.9;
+            starCtx.lineWidth = 0.5 + u * 1.35;
             starCtx.beginPath();
             starCtx.moveTo(ptA.x, ptA.y);
             starCtx.lineTo(ptB.x, ptB.y);
@@ -586,14 +594,14 @@ export function mount(stage) {
         quadPoint(s.x0, s.y0, s.cx, s.cy, s.x1, s.y1, tHead, ptB);
       }
 
-      const headAlpha = Math.min(1, s.peakAlpha * 1.25 * env);
-      starCtx.fillStyle = `rgba(255,255,255,${(headAlpha * 0.28).toFixed(3)})`;
+      const headAlpha = Math.min(1, s.peakAlpha * 1.45 * env);
+      starCtx.fillStyle = `rgba(255,255,255,${(headAlpha * 0.32).toFixed(3)})`;
       starCtx.beginPath();
-      starCtx.arc(ptB.x, ptB.y, 2.8, 0, TAU);
+      starCtx.arc(ptB.x, ptB.y, 4.2, 0, TAU);
       starCtx.fill();
       starCtx.fillStyle = `rgba(255,255,255,${headAlpha.toFixed(3)})`;
       starCtx.beginPath();
-      starCtx.arc(ptB.x, ptB.y, 1.05, 0, TAU);
+      starCtx.arc(ptB.x, ptB.y, 1.45, 0, TAU);
       starCtx.fill();
     }
   };
@@ -803,7 +811,9 @@ export function mount(stage) {
       const scale = BASE_NODE_SCALE + DEPTH_NODE_SCALE * depthCurve * vis + (isActive ? ACTIVE_NODE_BOOST : 0);
 
       slot.btn.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(3)})`;
-      slot.btn.style.opacity = finalOpacity.toFixed(3);
+      slot.btn.style.visibility = vis > 0.005 ? "visible" : "hidden";
+      slot.btn.style.setProperty("--mask-vis", clamp(vis * MASK_VIS_GAIN, 0, 1).toFixed(3));
+      slot.wrap.style.opacity = finalOpacity.toFixed(3);
       const interactive = vis >= INTERACT_VIS_MIN;
       slot.btn.style.pointerEvents = interactive ? "auto" : "none";
       slot.btn.tabIndex = interactive ? 0 : -1;
