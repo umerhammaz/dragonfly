@@ -90,7 +90,6 @@
   );
 }
 
-.orbit-ticks,
 .orbit-spoke,
 .orbit-conduit,
 .orbit-pulse-tail,
@@ -98,11 +97,6 @@
 .orbit-glint {
   fill: none;
   vector-effect: non-scaling-stroke;
-}
-
-.orbit-ticks {
-  stroke: rgba(255, 255, 255, 0.055);
-  stroke-width: 1;
 }
 
 .orbit-spoke {
@@ -130,18 +124,8 @@
   opacity: 0;
 }
 
-.orbit-anchor {
-  fill: #ffffff;
-  opacity: 0.14;
-}
-
 .orbit-ring--echo {
   stroke: rgba(255, 255, 255, 0.032);
-  stroke-width: 1;
-}
-
-.orbit-ring--inner {
-  stroke: rgba(255, 255, 255, 0.052);
   stroke-width: 1;
 }
 

@@ -6,9 +6,9 @@ const HALF_PI = Math.PI / 2;
 const DEG_TO_RAD = Math.PI / 180;
 const MOBILE_BP = 768;
 
-const SLOT_COUNT = 12;
+const SLOT_COUNT = 36;
 const HALF_SLOTS = SLOT_COUNT / 2;
-const SLOT_STEP_RAD = TAU / SLOT_COUNT;
+const NODE_SPACING_RATIO = 1.55;
 const CLOUD_LAYOUT_SIZE = 640;
 const APEX_Y_RATIO = 0.1;
 const CLOUD_CENTER_RATIO = 0.52;
@@ -18,21 +18,12 @@ const EDGE_VIS_PAD_RAD = 0.06;
 const MAX_HIDE_VIS_RAD = 84 * DEG_TO_RAD;
 const FULL_VIS_SHARE = 0.68;
 
-const INNER_RING_RATIO = 0.835;
 const ECHO_RING_RATIO = 1.085;
-const TICK_STEP_DEG = 6;
-const TICK_MAJOR_DEG = 30;
-const TICK_MINOR_LEN = 3.2;
-const TICK_MAJOR_LEN = 6.8;
 
 const SPOKE_ANGLES_DEG = [-105, -70, -35, 0, 35, 70, 105];
 const SPOKE_ANGLES_RAD = SPOKE_ANGLES_DEG.map((deg) => deg * DEG_TO_RAD);
 const SPOKE_BASE_ALPHA = 0.046;
 const SPOKE_GLOW_ALPHA = 0.085;
-const ANCHOR_BASE_ALPHA = 0.14;
-const ANCHOR_GLOW_ALPHA = 0.42;
-const ANCHOR_BASE_R = 1.35;
-const ANCHOR_GLOW_R = 0.85;
 const MAGNET_WINDOW_RAD = 0.25;
 const MAGNET_BOW_PX = 10.5;
 const CURSOR_STRING_RADIUS = 56;
@@ -54,7 +45,7 @@ const PULSE_TAIL_STEPS = 5;
 const PULSE_TAIL_ALPHA = 0.34;
 const PULSE_HEAD_ALPHA = 0.56;
 
-const BASE_SPEED_SLOTS = 0.23;
+const BASE_SPEED_SLOTS = 0.42;
 const OUTER_ARC_DEG_PER_SEC = 14;
 const OUTER_HEAD_OFFSET_DEG = 15;
 const SPEED_DAMP = 7;
@@ -182,8 +173,6 @@ export function mount(stage) {
   const archLayer = stage.querySelector(".orbit-arch");
   const planeLayer = stage.querySelector(".orbit-plane");
   const echoRing = stage.querySelector(".orbit-ring--echo");
-  const innerRing = stage.querySelector(".orbit-ring--inner");
-  const ticksPath = stage.querySelector(".orbit-ticks");
   const outerRing = stage.querySelector(".orbit-ring--outer");
   const outerTail = stage.querySelector(".orbit-glint--tail");
   const outerHead = stage.querySelector(".orbit-glint--head");
@@ -191,7 +180,6 @@ export function mount(stage) {
   const spokeMask = stage.querySelector("#orbit-spoke-mask");
   const spokeMaskRect = spokeMask ? spokeMask.querySelector("rect") : null;
   const spokePaths = Array.from(stage.querySelectorAll(".orbit-spoke"));
-  const anchorDots = Array.from(stage.querySelectorAll(".orbit-anchor"));
   const conduitPath = stage.querySelector(".orbit-conduit");
   const pulseTail = stage.querySelector(".orbit-pulse-tail");
   const pulseHead = stage.querySelector(".orbit-pulse-head");
@@ -327,7 +315,6 @@ export function mount(stage) {
 
   const spokes = spokePaths.map((path, i) => ({
     path,
-    anchor: anchorDots[i] || null,
     x2: 0,
     y2: 0,
     len: 1,
@@ -350,6 +337,7 @@ export function mount(stage) {
   let footerSpan = 120;
   let fullVisRad = 56 * DEG_TO_RAD;
   let hideVisRad = 84 * DEG_TO_RAD;
+  let slotStepRad = TAU / SLOT_COUNT;
 
   let phase = 0;
   let speed = BASE_SPEED_SLOTS;
@@ -648,6 +636,7 @@ export function mount(stage) {
     const pmy = ptrStageY - orbitCy - corePy;
     const useCursor = ptrInside && !staticMode && finePointer.matches && rigW > MOBILE_BP;
     const glowStep = dt > 0 ? 1 - Math.exp(-SPOKE_GLOW_DAMP * dt) : 1;
+    const magnetWindow = Math.min(MAGNET_WINDOW_RAD, slotStepRad * 0.65);
 
     for (let i = 0; i < spokes.length; i++) {
       const sp = spokes[i];
@@ -659,10 +648,10 @@ export function mount(stage) {
         if (slot.vis < 0.08) continue;
         const dTheta = slot.angle - sp.anchorAngle;
         const absD = Math.abs(dTheta);
-        if (absD < MAGNET_WINDOW_RAD) {
-          const norm = dTheta / MAGNET_WINDOW_RAD;
+        if (absD < magnetWindow) {
+          const norm = dTheta / magnetWindow;
           targetBow += norm * (1 - Math.abs(norm)) * 4 * MAGNET_BOW_PX * slot.vis;
-          const prox = clamp(1 - absD / (MAGNET_WINDOW_RAD * 0.78), 0, 1) * slot.vis;
+          const prox = clamp(1 - absD / (magnetWindow * 0.78), 0, 1) * slot.vis;
           if (prox > targetGlow) targetGlow = prox;
         }
       }
@@ -702,11 +691,6 @@ export function mount(stage) {
       const qy = my + sp.ny * sp.bow;
       sp.path.setAttribute("d", `M 0 ${orbOffsetY.toFixed(1)} Q ${qx.toFixed(1)} ${qy.toFixed(1)} ${sp.x2.toFixed(1)} ${sp.y2.toFixed(1)}`);
       sp.path.style.strokeOpacity = (SPOKE_BASE_ALPHA + sp.glow * SPOKE_GLOW_ALPHA).toFixed(3);
-
-      if (sp.anchor) {
-        sp.anchor.style.opacity = (ANCHOR_BASE_ALPHA + sp.glow * ANCHOR_GLOW_ALPHA).toFixed(3);
-        sp.anchor.setAttribute("r", (ANCHOR_BASE_R + sp.glow * ANCHOR_GLOW_R).toFixed(2));
-      }
     }
 
     if (!conduitPath) return;
@@ -832,7 +816,7 @@ export function mount(stage) {
       if (slot.k !== k) assignSlotModel(slot, k);
 
       const offset = phase - k;
-      const angle = offset * SLOT_STEP_RAD;
+      const angle = offset * slotStepRad;
       const absA = Math.abs(angle);
 
       let vis = 0;
@@ -1013,6 +997,10 @@ export function mount(stage) {
     const thetaEdge = Math.asin(Math.min(0.99, maxSafeX / orbitR));
     hideVisRad = Math.min(MAX_HIDE_VIS_RAD, thetaEdge + EDGE_VIS_PAD_RAD);
     fullVisRad = hideVisRad * FULL_VIS_SHARE;
+    slotStepRad = Math.max(
+      (hideVisRad + 0.08) / (HALF_SLOTS - 1),
+      (nodeSize * NODE_SPACING_RATIO) / orbitR
+    );
 
     const footerH = footer ? footer.offsetHeight : 120;
     const apexBottom = yTop + nodeSize * 0.52;
@@ -1030,26 +1018,10 @@ export function mount(stage) {
     if (ringsSvg) {
       ringsSvg.setAttribute("viewBox", `${-cx} ${-orbitCy} ${w} ${h}`);
     }
-    const innerR = orbitR * INNER_RING_RATIO;
     const echoR = orbitR * ECHO_RING_RATIO;
-    if (innerRing) innerRing.setAttribute("r", innerR.toFixed(2));
     if (echoRing) echoRing.setAttribute("r", echoR.toFixed(2));
     for (const el of [outerRing, outerTail, outerHead]) {
       if (el) el.setAttribute("r", orbitR.toFixed(2));
-    }
-
-    if (ticksPath) {
-      const limitDeg = Math.floor((hideVisRad / DEG_TO_RAD) / TICK_STEP_DEG) * TICK_STEP_DEG;
-      let d = "";
-      for (let deg = -limitDeg; deg <= limitDeg; deg += TICK_STEP_DEG) {
-        const rad = deg * DEG_TO_RAD;
-        const sinA = Math.sin(rad);
-        const cosA = Math.cos(rad);
-        const len = deg % TICK_MAJOR_DEG === 0 ? TICK_MAJOR_LEN : TICK_MINOR_LEN;
-        const r0 = innerR - len;
-        d += `M ${(sinA * r0).toFixed(1)} ${(-cosA * r0).toFixed(1)} L ${(sinA * innerR).toFixed(1)} ${(-cosA * innerR).toFixed(1)} `;
-      }
-      ticksPath.setAttribute("d", d);
     }
 
     if (spokeMask) {
@@ -1086,10 +1058,6 @@ export function mount(stage) {
       sp.nx = -(y2 - orbOffsetY) / len;
       sp.ny = x2 / len;
       sp.anchorAngle = Math.atan2(x2, -y2);
-      if (sp.anchor) {
-        sp.anchor.setAttribute("cx", x2.toFixed(2));
-        sp.anchor.setAttribute("cy", y2.toFixed(2));
-      }
     }
 
     resizeStars(w, h);
