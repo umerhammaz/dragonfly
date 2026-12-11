@@ -18,8 +18,8 @@
 }
 
 .orbit-rig {
-  --node-size: clamp(36px, min(4.6cqi, 10.5cqb), 60px);
-  --orbit-cy: 61%;
+  --node-size: clamp(42px, min(5.4cqi, 12cqb), 70px);
+  --orbit-cy: 60%;
   --orbit-cloud-scale: 0.6;
   position: absolute;
   inset: 0;
@@ -128,39 +128,57 @@
   height: var(--node-size);
   margin: calc(var(--node-size) * -0.5) 0 0 calc(var(--node-size) * -0.5);
   padding: 0;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  background: radial-gradient(circle at 35% 28%, #222222 0%, #121212 64%, #0b0b0b 100%);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  border: none;
+  background: transparent;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   will-change: transform, opacity;
-  transition: border-color 0.24s ease, box-shadow 0.24s ease, background-color 0.24s ease;
+}
+
+.orbit-node::before {
+  content: "";
+  position: absolute;
+  inset: -22%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #000000 34%,
+    rgba(0, 0, 0, 0.85) 55%,
+    transparent 76%
+  );
+  pointer-events: none;
 }
 
 .orbit-node:focus-visible {
-  outline: none;
-  border-color: rgba(255, 255, 255, 0.72);
+  outline: 1px solid rgba(255, 255, 255, 0.36);
+  outline-offset: 6px;
+  border-radius: 8px;
 }
 
 .orbit-node__icon {
-  width: 50%;
-  height: 50%;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
   display: block;
   object-fit: contain;
-  filter: grayscale(0.62) brightness(0.84);
-  opacity: 0.78;
-  transition: filter 0.26s ease, opacity 0.26s ease, transform 0.26s ease;
+  filter: grayscale(0.75) brightness(0.78);
+  opacity: 0.22;
+  transition: filter 0.32s ease, opacity 0.32s ease, transform 0.32s ease;
 }
 
 .orbit-node__fallback {
+  position: relative;
+  z-index: 1;
   display: none;
   font-family: var(--font-geist-mono, monospace);
-  font-size: calc(var(--node-size) * 0.28);
+  font-size: calc(var(--node-size) * 0.34);
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--text-main, #f5f5f5);
+  opacity: 0.28;
+  transition: opacity 0.32s ease;
 }
 
 .orbit-node.is-fallback .orbit-node__icon {
@@ -171,22 +189,18 @@
   display: inline-block;
 }
 
-.orbit-node.is-active,
-.orbit-node:hover,
-.orbit-node:focus-visible {
-  border-color: rgba(255, 255, 255, 0.42);
-  box-shadow:
-    0 10px 28px rgba(0, 0, 0, 0.78),
-    0 0 0 1px rgba(255, 255, 255, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24);
-}
-
 .orbit-node.is-active .orbit-node__icon,
 .orbit-node:hover .orbit-node__icon,
 .orbit-node:focus-visible .orbit-node__icon {
-  filter: grayscale(0) brightness(1.06);
-  opacity: 1;
-  transform: scale(1.06);
+  filter: grayscale(0.15) brightness(0.98);
+  opacity: 0.62;
+  transform: scale(1.04);
+}
+
+.orbit-node.is-active .orbit-node__fallback,
+.orbit-node:hover .orbit-node__fallback,
+.orbit-node:focus-visible .orbit-node__fallback {
+  opacity: 0.68;
 }
 
 .orbit-footer {
@@ -196,24 +210,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: clamp(8px, 1.4dvh, 14px);
   padding-bottom: clamp(4px, 1.4cqb, 14px);
-}
-
-.orbit-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 12px;
-  border-radius: 999px;
-  background: var(--pill-surface, #1a1a1a);
-  border: 1px solid var(--btn-border, #3a3a3a);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  font-family: var(--font-geist-mono, monospace);
-  font-size: clamp(10px, 1.2dvh, 11.5px);
-  font-weight: 500;
-  letter-spacing: 0.14em;
-  color: var(--text-main, #f5f5f5);
-  line-height: 1;
 }
 
 .orbit-headline {
@@ -324,7 +321,7 @@
 
 @media (max-width: 768px) {
   .orbit-rig {
-    --node-size: clamp(34px, min(11cqi, 10cqb), 46px);
+    --node-size: clamp(38px, min(12.5cqi, 11.5cqb), 52px);
     --orbit-cy: 60%;
   }
 

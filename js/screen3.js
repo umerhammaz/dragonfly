@@ -6,7 +6,7 @@ const SLOT_COUNT = 8;
 const HALF_SLOTS = SLOT_COUNT / 2;
 const SLOT_STEP_RAD = TAU / SLOT_COUNT;
 const CLOUD_LAYOUT_SIZE = 640;
-const STAGE_CY_RATIO = 0.61;
+const STAGE_CY_RATIO = 0.6;
 const ELLIPSE_MAX_RY_RATIO = 0.88;
 const CLOUD_MAX_HEIGHT_RATIO = 0.78;
 const CLOUD_MAX_RY_RATIO = 1.45;
@@ -387,11 +387,11 @@ export function mount(stage) {
     const h = rig.clientHeight;
     if (!w || !h) return;
 
-    const nodeSize = parseFloat(getComputedStyle(rig).getPropertyValue("--node-size")) || 48;
+    const nodeSize = parseFloat(getComputedStyle(rig).getPropertyValue("--node-size")) || 54;
     const cx = w * 0.5;
     const cy = Math.round(h * STAGE_CY_RATIO);
-    const topPad = nodeSize * 0.56 + 12;
-    const sidePad = nodeSize * 0.62 + 16;
+    const topPad = nodeSize * 0.62 + 12;
+    const sidePad = nodeSize * 0.68 + 16;
 
     orbitRx = Math.max(80, w * 0.5 - sidePad);
     orbitRy = Math.min(Math.max(70, cy - topPad), orbitRx * ELLIPSE_MAX_RY_RATIO);
