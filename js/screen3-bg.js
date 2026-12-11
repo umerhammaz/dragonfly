@@ -9,60 +9,59 @@ const GRAIN_SIZE = 128;
 const GRAIN_MAX_ALPHA = 14;
 const GRAIN_DRAW_ALPHA = 0.28;
 
-const DESKTOP_STARS = { far: 68, mid: 23, anchor: 5 };
-const MOBILE_STARS = { far: 32, mid: 10, anchor: 2 };
+const DESKTOP_STARS = { far: 74, band: 64, mid: 28, anchor: 6 };
+const MOBILE_STARS = { far: 34, band: 28, mid: 12, anchor: 2 };
 const STAR_BOTTOM_LIMIT = 0.82;
 const ANCHOR_SIDE_MARGIN = 0.23;
 const ANCHOR_TOP_MIN = 0.08;
 const ANCHOR_TOP_MAX = 0.62;
 const ANCHOR_SPIKE_MIN = 4.5;
 const ANCHOR_SPIKE_MAX = 6.5;
-const ANCHOR_SPIKE_ALPHA = 0.13;
+const ANCHOR_SPIKE_ALPHA = 0.18;
 
-const PARALLAX_DAMP = 4.5;
-const PARALLAX_FAR_PX = 2;
-const PARALLAX_MID_PX = 5;
-const PARALLAX_ANCHOR_PX = 9;
+const GALAXY_BAND = {
+  x0: 0.04,
+  y0: 0.42,
+  x1: 0.96,
+  y1: 0.1,
+  spread: 0.16,
+  wRatio: 1.38,
+  hRatio: 0.28,
+  coreAlpha: 0.125
+};
 
 const NEBULA_VEILS = [
   {
-    cx: 0.24,
-    cy: 0.2,
+    cx: 0.22,
+    cy: 0.24,
+    wRatio: 0.82,
+    hRatio: 0.48,
+    angle: -0.26,
+    alpha: 0.165
+  },
+  {
+    cx: 0.76,
+    cy: 0.22,
     wRatio: 0.78,
     hRatio: 0.44,
-    angle: -0.22,
-    alpha: 0.086,
-    parallax: 10,
-    driftX: 16,
-    driftY: 8,
-    period: 48,
-    phase: 0.4
+    angle: 0.24,
+    alpha: 0.145
   },
   {
-    cx: 0.78,
-    cy: 0.25,
-    wRatio: 0.72,
-    hRatio: 0.4,
-    angle: 0.26,
-    alpha: 0.072,
-    parallax: 8,
-    driftX: 14,
-    driftY: 9,
-    period: 55,
-    phase: 2.3
-  },
-  {
-    cx: 0.52,
-    cy: 0.14,
-    wRatio: 0.88,
+    cx: 0.5,
+    cy: 0.22,
+    wRatio: 1.06,
     hRatio: 0.34,
-    angle: -0.06,
-    alpha: 0.056,
-    parallax: 6,
-    driftX: 12,
-    driftY: 6,
-    period: 42,
-    phase: 4.1
+    angle: -0.24,
+    alpha: 0.14
+  },
+  {
+    cx: 0.84,
+    cy: 0.44,
+    wRatio: 0.62,
+    hRatio: 0.38,
+    angle: -0.18,
+    alpha: 0.105
   }
 ];
 
@@ -81,7 +80,6 @@ const STREAK_CADENCE_MAX_S = 7.8;
 const STREAK_PAIR_CHANCE = 0.22;
 const STREAK_PAIR_DELAY_MIN_S = 0.38;
 const STREAK_PAIR_DELAY_MAX_S = 0.54;
-const STREAK_INTERACT_DELAY_S = 0.12;
 const STREAK_BOLIDE_CHANCE = 0.22;
 const STREAK_ANGLE_MIN_RAD = 15 * DEG_TO_RAD;
 const STREAK_ANGLE_MAX_RAD = 29 * DEG_TO_RAD;
@@ -120,13 +118,13 @@ function bakeNebulaSprite(seed) {
 
   const half = SPRITE_SIZE * 0.5;
   g.globalCompositeOperation = "lighter";
-  for (let i = 0; i < 6; i++) {
-    const cx = half + randRange(rnd, -0.26, 0.26) * SPRITE_SIZE;
+  for (let i = 0; i < 7; i++) {
+    const cx = half + randRange(rnd, -0.28, 0.28) * SPRITE_SIZE;
     const cy = half + randRange(rnd, -0.18, 0.18) * SPRITE_SIZE;
-    const rx = randRange(rnd, 0.22, 0.44) * SPRITE_SIZE;
-    const ry = rx * randRange(rnd, 0.32, 0.62);
-    const rot = randRange(rnd, -0.6, 0.6);
-    const peak = randRange(rnd, 0.16, 0.3);
+    const rx = randRange(rnd, 0.24, 0.46) * SPRITE_SIZE;
+    const ry = rx * randRange(rnd, 0.3, 0.58);
+    const rot = randRange(rnd, -0.55, 0.55);
+    const peak = randRange(rnd, 0.22, 0.38);
 
     g.save();
     g.translate(cx, cy);
@@ -134,8 +132,8 @@ function bakeNebulaSprite(seed) {
     g.scale(1, ry / rx);
     const grad = g.createRadialGradient(0, 0, 0, 0, 0, rx);
     grad.addColorStop(0, `rgba(255,255,255,${peak.toFixed(3)})`);
-    grad.addColorStop(0.42, `rgba(232,232,232,${(peak * 0.48).toFixed(3)})`);
-    grad.addColorStop(0.76, `rgba(180,180,180,${(peak * 0.12).toFixed(3)})`);
+    grad.addColorStop(0.44, `rgba(236,236,236,${(peak * 0.54).toFixed(3)})`);
+    grad.addColorStop(0.76, `rgba(185,185,185,${(peak * 0.18).toFixed(3)})`);
     grad.addColorStop(1, "rgba(0,0,0,0)");
     g.fillStyle = grad;
     g.beginPath();
@@ -208,26 +206,45 @@ function buildStars(isMobile) {
 
   for (let i = 0; i < counts.far; i++) {
     list.push({
-      tier: 0,
       nx: rnd(),
       ny: rnd() * STAR_BOTTOM_LIMIT,
-      r: randRange(rnd, 0.5, 0.88),
-      alpha: randRange(rnd, 0.06, 0.14),
-      parallax: PARALLAX_FAR_PX,
+      r: randRange(rnd, 0.5, 0.92),
+      alpha: randRange(rnd, 0.08, 0.18),
       twinkleRate: 0,
       twinklePhase: 0,
       spike: 0
     });
   }
 
+  const bDx = GALAXY_BAND.x1 - GALAXY_BAND.x0;
+  const bDy = GALAXY_BAND.y1 - GALAXY_BAND.y0;
+  const bLen = Math.hypot(bDx, bDy) || 1;
+  const pNx = -bDy / bLen;
+  const pNy = bDx / bLen;
+
+  for (let i = 0; i < counts.band; i++) {
+    const t = randRange(rnd, 0.02, 0.98);
+    const offset = (rnd() + rnd() - 1) * GALAXY_BAND.spread;
+    const nx = Math.max(0.01, Math.min(0.99, GALAXY_BAND.x0 + bDx * t + pNx * offset));
+    const ny = Math.max(0.02, Math.min(STAR_BOTTOM_LIMIT, GALAXY_BAND.y0 + bDy * t + pNy * offset));
+    const coreWeight = 1 - Math.abs(offset) / GALAXY_BAND.spread;
+    list.push({
+      nx,
+      ny,
+      r: randRange(rnd, 0.48, 1.05),
+      alpha: randRange(rnd, 0.12, 0.26) + coreWeight * 0.1,
+      twinkleRate: rnd() < 0.35 ? TAU / randRange(rnd, 6, 12) : 0,
+      twinklePhase: rnd() * TAU,
+      spike: 0
+    });
+  }
+
   for (let i = 0; i < counts.mid; i++) {
     list.push({
-      tier: 1,
       nx: rnd(),
       ny: rnd() * (STAR_BOTTOM_LIMIT - 0.04),
-      r: randRange(rnd, 0.95, 1.3),
-      alpha: randRange(rnd, 0.15, 0.27),
-      parallax: PARALLAX_MID_PX,
+      r: randRange(rnd, 0.95, 1.32),
+      alpha: randRange(rnd, 0.18, 0.34),
       twinkleRate: TAU / randRange(rnd, 5.5, 11.5),
       twinklePhase: rnd() * TAU,
       spike: 0
@@ -240,12 +257,10 @@ function buildStars(isMobile) {
       ? randRange(rnd, 0.05, ANCHOR_SIDE_MARGIN)
       : randRange(rnd, 1 - ANCHOR_SIDE_MARGIN, 0.95);
     list.push({
-      tier: 2,
       nx,
       ny: randRange(rnd, ANCHOR_TOP_MIN, ANCHOR_TOP_MAX),
-      r: randRange(rnd, 1.35, 1.65),
-      alpha: randRange(rnd, 0.28, 0.38),
-      parallax: PARALLAX_ANCHOR_PX,
+      r: randRange(rnd, 1.38, 1.72),
+      alpha: randRange(rnd, 0.34, 0.46),
       twinkleRate: TAU / randRange(rnd, 7, 13),
       twinklePhase: rnd() * TAU,
       spike: randRange(rnd, ANCHOR_SPIKE_MIN, ANCHOR_SPIKE_MAX)
@@ -283,8 +298,6 @@ export function mountScreen3Bg(host) {
   let orbWellR = 0;
 
   let clock = 0;
-  let parX = 0;
-  let parY = 0;
   let nextStreakIn = randRange(rnd, STREAK_FIRST_MIN_S, STREAK_FIRST_MAX_S);
   let destroyed = false;
 
@@ -294,8 +307,8 @@ export function mountScreen3Bg(host) {
     const y = orbY || height * 0.52;
     const r = orbWellR || Math.min(width, height) * 0.34;
     orbWellGrad = ctx.createRadialGradient(x, y, 0, x, y, r);
-    orbWellGrad.addColorStop(0, "rgba(0,0,0,0.76)");
-    orbWellGrad.addColorStop(0.48, "rgba(0,0,0,0.36)");
+    orbWellGrad.addColorStop(0, "rgba(0,0,0,0.62)");
+    orbWellGrad.addColorStop(0.5, "rgba(0,0,0,0.24)");
     orbWellGrad.addColorStop(1, "rgba(0,0,0,0)");
   };
 
@@ -324,8 +337,8 @@ export function mountScreen3Bg(host) {
       bottomGrad.addColorStop(1, "rgba(0,0,0,1)");
 
       headerGrad = ctx.createRadialGradient(w * 0.5, HEADER_QUIET_Y, 0, w * 0.5, HEADER_QUIET_Y, HEADER_QUIET_R);
-      headerGrad.addColorStop(0, "rgba(0,0,0,0.68)");
-      headerGrad.addColorStop(0.55, "rgba(0,0,0,0.28)");
+      headerGrad.addColorStop(0, "rgba(0,0,0,0.52)");
+      headerGrad.addColorStop(0.55, "rgba(0,0,0,0.2)");
       headerGrad.addColorStop(1, "rgba(0,0,0,0)");
 
       rebuildOrbWell();
@@ -345,7 +358,7 @@ export function mountScreen3Bg(host) {
     const peak = opts.peak ?? randRange(rnd, 0.56, 0.72);
     const sx = opts.sx ?? randRange(rnd, 0.05, 0.64) * width;
     const sy = opts.sy ?? randRange(rnd, 0.05, 0.34) * height;
-    const isBolide = !opts.isCompanion && !opts.isInteractive && rnd() < STREAK_BOLIDE_CHANCE;
+    const isBolide = !opts.isCompanion && rnd() < STREAK_BOLIDE_CHANCE;
 
     streaks.push({
       sx,
@@ -363,7 +376,7 @@ export function mountScreen3Bg(host) {
       nextEmberAt: randRange(rnd, 0.28, 0.44)
     });
 
-    if (!opts.isCompanion && !opts.isInteractive && !isMobile && rnd() < STREAK_PAIR_CHANCE) {
+    if (!opts.isCompanion && !isMobile && rnd() < STREAK_PAIR_CHANCE) {
       queuedStreaks.push({
         delay: randRange(rnd, STREAK_PAIR_DELAY_MIN_S, STREAK_PAIR_DELAY_MAX_S),
         opts: {
@@ -435,24 +448,44 @@ export function mountScreen3Bg(host) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    // 1. Monochrome nebula veils (stretched pre-baked sprites)
+    // 1. Static monochrome galactic band + nebula veils
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
+
+    const gx = width * (GALAXY_BAND.x0 + GALAXY_BAND.x1) * 0.5;
+    const gy = height * (GALAXY_BAND.y0 + GALAXY_BAND.y1) * 0.5;
+    const gAngle = Math.atan2(
+      (GALAXY_BAND.y1 - GALAXY_BAND.y0) * height,
+      (GALAXY_BAND.x1 - GALAXY_BAND.x0) * width
+    );
+    const gRx = width * GALAXY_BAND.wRatio * 0.5;
+    const gRy = Math.max(height * GALAXY_BAND.hRatio, isMobile ? height * 0.24 : 180) * 0.5;
+
+    ctx.save();
+    ctx.translate(gx, gy);
+    ctx.rotate(gAngle);
+    ctx.scale(1, gRy / gRx);
+    const galaxyGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, gRx);
+    galaxyGrad.addColorStop(0, `rgba(255,255,255,${GALAXY_BAND.coreAlpha})`);
+    galaxyGrad.addColorStop(0.36, `rgba(224,224,224,${(GALAXY_BAND.coreAlpha * 0.56).toFixed(3)})`);
+    galaxyGrad.addColorStop(0.72, `rgba(170,170,170,${(GALAXY_BAND.coreAlpha * 0.16).toFixed(3)})`);
+    galaxyGrad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = galaxyGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, gRx, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
     for (let i = 0; i < NEBULA_VEILS.length; i++) {
       const v = NEBULA_VEILS[i];
-      const phase = staticMode ? v.phase : (clock / v.period) * TAU + v.phase;
-      const driftX = staticMode ? 0 : Math.sin(phase) * v.driftX;
-      const driftY = staticMode ? 0 : Math.cos(phase * 0.82) * v.driftY;
-      const breath = staticMode ? 1 : 1 + Math.sin(phase * 1.15) * 0.035;
-      const rot = v.angle + (staticMode ? 0 : Math.sin(phase * 0.6) * 0.022);
-      const drawW = width * v.wRatio * breath;
-      const drawH = Math.max(height * v.hRatio, isMobile ? height * 0.36 : 240) * breath;
-      const cx = width * v.cx + driftX + parX * v.parallax;
-      const cy = height * v.cy + driftY + parY * (v.parallax * 0.7);
+      const drawW = width * v.wRatio;
+      const drawH = Math.max(height * v.hRatio, isMobile ? height * 0.38 : 250);
+      const cx = width * v.cx;
+      const cy = height * v.cy;
 
       ctx.save();
       ctx.translate(cx, cy);
-      ctx.rotate(rot);
+      ctx.rotate(v.angle);
       ctx.globalAlpha = v.alpha;
       ctx.drawImage(sprites[i], -drawW * 0.5, -drawH * 0.5, drawW, drawH);
       ctx.restore();
@@ -486,8 +519,8 @@ export function mountScreen3Bg(host) {
 
     for (let i = 0; i < stars.length; i++) {
       const st = stars[i];
-      const x = st.nx * width + parX * st.parallax;
-      const y = st.ny * height + parY * st.parallax;
+      const x = st.nx * width;
+      const y = st.ny * height;
 
       const dx = x - wellX;
       const dy = y - wellY;
@@ -594,35 +627,16 @@ export function mountScreen3Bg(host) {
       orbWellR = Math.max(90, radius * ORB_WELL_SCALE);
       rebuildOrbWell();
     },
-    triggerStreak() {
-      if (destroyed || !width || !height) return;
-      const cap = isMobile ? STREAK_MAX_MOBILE : STREAK_MAX_DESKTOP;
-      if (streaks.length + queuedStreaks.length >= cap) return;
-      queuedStreaks.push({
-        delay: STREAK_INTERACT_DELAY_S,
-        opts: {
-          isInteractive: true,
-          peak: 0.54,
-          tailLen: randRange(rnd, 90, 150),
-          sy: randRange(rnd, 0.05, 0.24) * height
-        }
-      });
-    },
-    step(dt, normX, normY, staticMode) {
+    step(dt, staticMode) {
       if (destroyed) return;
       if (!width || !height) syncSize();
 
       if (staticMode) {
-        parX = 0;
-        parY = 0;
         streaks.length = 0;
         embers.length = 0;
         queuedStreaks.length = 0;
       } else if (dt > 0) {
         clock += dt;
-        const ease = 1 - Math.exp(-PARALLAX_DAMP * dt);
-        parX += (normX - parX) * ease;
-        parY += (normY - parY) * ease;
         updateStreaks(dt);
       }
 
