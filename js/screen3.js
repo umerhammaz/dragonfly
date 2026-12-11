@@ -2,17 +2,17 @@ import { LOGO_BASE, MODELS } from "./models.js";
 import { mountScreen2Cloud } from "./screen2-cloud.js";
 
 const TAU = Math.PI * 2;
-const SLOT_COUNT = 10;
+const SLOT_COUNT = 12;
 const HALF_SLOTS = SLOT_COUNT / 2;
 const SLOT_STEP_RAD = TAU / SLOT_COUNT;
 const CLOUD_LAYOUT_SIZE = 640;
-const APEX_Y_RATIO = 0.19;
-const SIDE_CHORD_RATIO = 0.475;
+const APEX_Y_RATIO = 0.1;
+const SIDE_CHORD_RATIO = 0.535;
 const MAX_DROP_CHORD_RATIO = 1.05;
-const EDGE_VIS_PAD_RAD = 0.08;
-const MAX_HIDE_VIS_RAD = (96 * Math.PI) / 180;
+const EDGE_VIS_PAD_RAD = 0.06;
+const MAX_HIDE_VIS_RAD = (84 * Math.PI) / 180;
 const FULL_VIS_SHARE = 0.68;
-const SPOKE_ANGLES_DEG = [-108, -72, -36, 0, 36, 72, 108];
+const SPOKE_ANGLES_DEG = [-105, -70, -35, 0, 35, 70, 105];
 const SPOKE_ANGLES_RAD = SPOKE_ANGLES_DEG.map((deg) => (deg * Math.PI) / 180);
 
 const BASE_SPEED_SLOTS = 0.23;
@@ -389,13 +389,14 @@ export function mount(stage) {
 
     const nodeSize = parseFloat(getComputedStyle(rig).getPropertyValue("--node-size")) || 56;
     const cx = w * 0.5;
-    const yTop = Math.max(nodeSize * 0.62 + 12, Math.round(h * APEX_Y_RATIO));
-    const halfChord = Math.max(90, w * SIDE_CHORD_RATIO - nodeSize * 0.45);
+    const yTop = Math.max(nodeSize * 0.56 + 10, Math.round(h * APEX_Y_RATIO));
+    const halfChord = Math.max(90, w * SIDE_CHORD_RATIO);
     const drop = Math.max(110, Math.min(h - yTop, halfChord * MAX_DROP_CHORD_RATIO));
 
     orbitR = (halfChord * halfChord + drop * drop) / (2 * drop);
     const cy = yTop + orbitR;
-    const thetaEdge = Math.asin(Math.min(0.99, halfChord / orbitR));
+    const maxSafeX = Math.max(60, w * 0.5 - nodeSize * 0.58);
+    const thetaEdge = Math.asin(Math.min(0.99, maxSafeX / orbitR));
     hideVisRad = Math.min(MAX_HIDE_VIS_RAD, thetaEdge + EDGE_VIS_PAD_RAD);
     fullVisRad = hideVisRad * FULL_VIS_SHARE;
 
@@ -403,7 +404,7 @@ export function mount(stage) {
     const apexBottom = yTop + nodeSize * 0.52;
     const openSpace = Math.max(120, h - footerH - apexBottom);
     const cloudCy = Math.round(apexBottom + openSpace * 0.48);
-    const cloudSize = Math.max(120, Math.min(openSpace * 0.96, w * 0.5));
+    const cloudSize = Math.max(120, Math.min(openSpace * 0.86, w * 0.46));
     const orbOffsetY = cloudCy - cy;
 
     rig.style.setProperty("--orbit-cy", `${cy.toFixed(2)}px`);
