@@ -7,6 +7,7 @@ const HALF_SLOTS = SLOT_COUNT / 2;
 const SLOT_STEP_RAD = TAU / SLOT_COUNT;
 const CLOUD_LAYOUT_SIZE = 640;
 const APEX_Y_RATIO = 0.1;
+const CLOUD_CENTER_RATIO = 0.52;
 const SIDE_CHORD_RATIO = 0.535;
 const MAX_DROP_CHORD_RATIO = 1.05;
 const EDGE_VIS_PAD_RAD = 0.06;
@@ -403,7 +404,7 @@ export function mount(stage) {
     const footerH = footer ? footer.offsetHeight : 120;
     const apexBottom = yTop + nodeSize * 0.52;
     const openSpace = Math.max(120, h - footerH - apexBottom);
-    const cloudCy = Math.round(apexBottom + openSpace * 0.48);
+    const cloudCy = Math.round(apexBottom + openSpace * CLOUD_CENTER_RATIO);
     const cloudSize = Math.max(120, Math.min(openSpace * 0.86, w * 0.46));
     const orbOffsetY = cloudCy - cy;
 
