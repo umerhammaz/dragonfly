@@ -39,16 +39,6 @@
   const DEFAULT_LIGHT_ANGLE = -Math.PI * 0.72;
   const LIGHT_TILT = 0.024;
 
-  const ARROW_RIM_URL =
-    "url(\"data:image/svg+xml," +
-    encodeURIComponent(
-      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 26' fill='none'>" +
-        "<polygon points='0,0 20,14 9.9,17.9 2,23.9' stroke='rgba(0,0,0,0.48)' stroke-width='1.5' stroke-linejoin='miter'/>" +
-        "<polygon points='0,0 20,14 9.9,17.9 2,23.9' stroke='rgba(255,255,255,0.74)' stroke-width='0.85' stroke-linejoin='miter'/>" +
-        "</svg>"
-    ) +
-    "\")";
-
   const DIAL_RULES = {
     size: { min: 0.8, max: 2, fallback: 1, prop: "--cursor-size" },
     light: { min: 0.25, max: 1, fallback: 0.72, prop: "--light-power" },
@@ -203,7 +193,7 @@
       h: 24,
       hx: 12,
       hy: 12,
-      shadowScale: 0,
+      shadowScale: 0.8,
       noLift: true,
       dragLock: true,
       mask: "<polygon points='12,2.2 17.2,7.8 6.8,7.8'/><circle cx='12' cy='12' r='2.4'/><polygon points='12,21.8 17.2,16.2 6.8,16.2'/>",
@@ -353,9 +343,11 @@
 
 .studio-cursor {
   --arrow-clip: polygon(0% 0%, 91% 54%, 45% 69%, 9% 92%);
+  --arrow-core: polygon(8.6% 12.7%, 76.2% 52.6%, 42.2% 64.1%, 15.3% 81.2%);
   --cursor-size: 1;
   --light-power: 0.72;
-  --shadow-power: 0;
+  --shadow-power: 0.75;
+  --shadow-scale: 1;
   --glass-frost: 0.45;
   --glow-power: 0.25;
   --variant-w: 22px;
@@ -368,6 +360,7 @@
   --spin-y: 0px;
   --spin-size: 20px;
   --spin-cut: 60%;
+  --shadow-fill: rgba(0, 0, 0, 0.22);
   position: fixed;
   inset: 0;
   z-index: 2147483647;
@@ -401,10 +394,10 @@
   transform: scale(var(--cursor-size));
 }
 
+.cursor-shadow-shape,
 .cursor-glow,
 .cursor-body,
 .cursor-face,
-.cursor-rim,
 .cursor-core-glow,
 .cursor-shine,
 .cursor-overlay,
@@ -420,6 +413,9 @@
   top: calc(-1 * var(--hot-y));
   left: calc(-1 * var(--hot-x));
   transform-origin: var(--hot-x) var(--hot-y);
+  filter:
+    drop-shadow(0 0 0.65px rgba(255, 255, 255, 0.72))
+    drop-shadow(0 0 0.85px rgba(0, 0, 0, 0.56));
   transition: transform 110ms ease, opacity 110ms ease;
 }
 
@@ -427,18 +423,10 @@
   inset: 0;
   overflow: hidden;
   clip-path: var(--arrow-clip);
-  background: rgba(18, 18, 18, calc(0.08 + var(--glass-frost) * 0.24));
-  -webkit-backdrop-filter: blur(calc(0.8px + var(--glass-frost) * 2.2px));
-  backdrop-filter: blur(calc(0.8px + var(--glass-frost) * 2.2px));
+  background: rgba(18, 18, 18, calc(0.06 + var(--glass-frost) * 0.24));
+  -webkit-backdrop-filter: blur(calc(1px + var(--glass-frost) * 3.5px));
+  backdrop-filter: blur(calc(1px + var(--glass-frost) * 3.5px));
   transition: background-color 110ms ease;
-}
-
-/* Crisp dual-contrast rim as a sibling so backdrop-filter is never nested inside a CSS filter. */
-.cursor-rim {
-  inset: 0;
-  background-image: ${ARROW_RIM_URL};
-  background-size: 100% 100%;
-  background-repeat: no-repeat;
 }
 
 .cursor-shine {
@@ -470,6 +458,34 @@
   transition: opacity 110ms ease;
 }
 
+.cursor-shadow-shape {
+  width: var(--variant-w);
+  height: var(--variant-h);
+  top: calc(-1 * var(--hot-y));
+  left: calc(-1 * var(--hot-x));
+  transform-origin: var(--hot-x) var(--hot-y);
+  transform: translate3d(
+    calc(1.6px * var(--shadow-scale)),
+    calc(5.3px * var(--shadow-scale)),
+    0
+  );
+  opacity: var(--shadow-power);
+  background: var(--shadow-fill);
+  clip-path: var(--arrow-clip);
+  filter: blur(2.8px);
+  transition: transform 110ms ease, opacity 110ms ease;
+}
+
+.cursor-shadow-shape::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  clip-path: var(--arrow-core);
+  background: radial-gradient(circle at 38% 46%, rgba(255, 255, 255, 0.76) 0%, rgba(255, 255, 255, 0.14) 48%, transparent 72%);
+  opacity: min(1, calc(var(--light-power) * 0.65 + var(--glow-power) * 0.35));
+  transition: opacity 110ms ease;
+}
+
 .cursor-glow {
   top: calc(-1 * var(--hot-y));
   left: calc(-1 * var(--hot-x));
@@ -477,19 +493,22 @@
   height: var(--variant-h);
   transform-origin: var(--hot-x) var(--hot-y);
   opacity: var(--glow-power);
+  filter:
+    drop-shadow(0 0 2.5px rgba(255, 255, 255, 0.62))
+    drop-shadow(0 0 8px rgba(255, 255, 255, 0.3));
   transition: transform 110ms ease, opacity 110ms ease;
 }
 
 .cursor-glow::before {
   content: "";
   position: absolute;
-  inset: -7px;
-  border-radius: 50%;
+  inset: 0;
+  clip-path: var(--arrow-clip);
   background: radial-gradient(
-    ellipse 64% 60% at 38% 45%,
-    rgba(255, 255, 255, 0.26) 0%,
-    rgba(255, 255, 255, 0.1) 42%,
-    transparent 74%
+    ellipse 70% 64% at 30% 44%,
+    rgba(255, 255, 255, 0.36) 0%,
+    rgba(255, 255, 255, 0.16) 56%,
+    rgba(255, 255, 255, 0.06) 100%
   );
 }
 
@@ -586,7 +605,19 @@
 }
 
 .studio-cursor.is-pressed .cursor-glow {
-  opacity: calc(var(--glow-power) * 0.72);
+  filter:
+    drop-shadow(0 0 1.8px rgba(255, 255, 255, 0.56))
+    drop-shadow(0 0 5px rgba(255, 255, 255, 0.2));
+}
+
+.studio-cursor.is-pressed .cursor-shadow-shape {
+  transform: translate3d(
+    calc(0.5px * var(--shadow-scale)),
+    calc(1.6px * var(--shadow-scale)),
+    0
+  ) scale(0.92);
+  opacity: calc(var(--shadow-power) * 0.72);
+  filter: blur(1px);
 }
 
 .studio-cursor.is-pressed .cursor-face {
@@ -601,9 +632,13 @@
   opacity: calc(var(--light-power) * 0.88);
 }
 
-.studio-cursor:not([data-variant="default"]):not([data-variant="none"]) .cursor-face {
+.studio-cursor.is-pressed .cursor-shadow-shape::after {
+  opacity: 1;
+}
+
+.studio-cursor:not([data-variant="default"]):not([data-variant="none"]) .cursor-face,
+.studio-cursor:not([data-variant="default"]):not([data-variant="none"]) .cursor-glow::before {
   clip-path: none;
-  background: rgba(24, 24, 24, calc(0.18 + var(--glass-frost) * 0.28));
   -webkit-mask-image: var(--variant-mask);
   mask-image: var(--variant-mask);
   -webkit-mask-size: 100% 100%;
@@ -612,18 +647,34 @@
   mask-repeat: no-repeat;
 }
 
-.studio-cursor:not([data-variant="default"]):not([data-variant="none"]) .cursor-rim {
-  display: none;
+.studio-cursor:not([data-variant="default"]):not([data-variant="none"]) .cursor-shadow-shape {
+  background: transparent;
+  clip-path: none;
 }
 
-.studio-cursor:not([data-variant="default"]):not([data-variant="none"]) .cursor-glow::before {
-  inset: -4px;
-  background: radial-gradient(
-    circle at 50% 50%,
-    rgba(255, 255, 255, 0.34) 0%,
-    rgba(255, 255, 255, 0.12) 48%,
-    transparent 76%
-  );
+.studio-cursor:not([data-variant="default"]):not([data-variant="none"]) .cursor-shadow-shape::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--shadow-fill);
+  -webkit-mask-image: var(--variant-mask);
+  mask-image: var(--variant-mask);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+.studio-cursor:not([data-variant="default"]):not([data-variant="none"]) .cursor-shadow-shape::after {
+  clip-path: none;
+  -webkit-mask-image: var(--variant-mask);
+  mask-image: var(--variant-mask);
+  -webkit-mask-size: 86% 86%;
+  mask-size: 86% 86%;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
 }
 
 .studio-cursor.is-no-lift.is-hover .cursor-body,
@@ -634,6 +685,15 @@
 .studio-cursor[data-variant="grabbing"] .cursor-body,
 .studio-cursor[data-variant="grabbing"] .cursor-glow {
   transform: scale(0.94);
+}
+
+.studio-cursor[data-variant="grabbing"] .cursor-shadow-shape {
+  transform: translate3d(
+    calc(0.8px * var(--shadow-scale)),
+    calc(2.6px * var(--shadow-scale)),
+    0
+  ) scale(0.9);
+  filter: blur(1.4px);
 }
 
 .studio-cursor[data-variant="wait"].is-pressed .cursor-body,
@@ -655,6 +715,8 @@
   .studio-cursor,
   .cursor-body,
   .cursor-face,
+  .cursor-shadow-shape,
+  .cursor-shadow-shape::after,
   .cursor-glow,
   .cursor-core-glow,
   .cursor-shine,
@@ -817,10 +879,10 @@
     const tipEl = document.createElement("div");
     tipEl.className = "cursor-tip";
     const tipScale = makeSpan("cursor-scale");
+    const shadowShapeEl = makeSpan("cursor-shadow-shape");
     const glowEl = makeSpan("cursor-glow");
     const bodyEl = makeSpan("cursor-body");
     const faceEl = makeSpan("cursor-face");
-    const rimEl = makeSpan("cursor-rim");
     const coreGlowEl = makeSpan("cursor-core-glow");
     const glassDriftEl = makeSpan("glass-drift");
     const shineEl = makeSpan("cursor-shine");
@@ -828,8 +890,8 @@
     const spinnerEl = makeSpan("cursor-spinner");
 
     faceEl.append(coreGlowEl, glassDriftEl, shineEl);
-    bodyEl.append(faceEl, rimEl, overlayEl, spinnerEl);
-    tipScale.append(glowEl, bodyEl);
+    bodyEl.append(faceEl, overlayEl, spinnerEl);
+    tipScale.append(shadowShapeEl, glowEl, bodyEl);
     tipEl.appendChild(tipScale);
     root.appendChild(tipEl);
     shadow.appendChild(root);
@@ -1004,6 +1066,7 @@
       root.style.setProperty("--variant-h", `${spec.h}px`);
       root.style.setProperty("--hot-x", `${spec.hx}px`);
       root.style.setProperty("--hot-y", `${spec.hy}px`);
+      root.style.setProperty("--shadow-scale", String(spec.shadowScale));
       root.style.setProperty("--variant-mask", assets.mask);
       root.style.setProperty("--variant-overlay", assets.overlay);
 
