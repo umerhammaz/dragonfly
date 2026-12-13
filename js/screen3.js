@@ -64,8 +64,12 @@ const OUTER_ARC_RAD_PER_SEC = 14 * DEG_TO_RAD;
 const SPEED_DAMP = 7;
 const MAX_DT = 0.05;
 const DT_SMOOTH = 0.28;
+const BG_IDLE_INTERVAL = 1 / 24;
 const CLOUD_TICK_INTERVAL = 1 / 30;
 const CLOUD_BUDGET_MS = 14;
+const NODE_POS_EPS = 0.05;
+const NODE_SCALE_EPS = 0.001;
+const NODE_OPACITY_EPS = 0.002;
 
 const INTERACT_VIS_MIN = 0.15;
 const MASK_VIS_GAIN = 3.5;
@@ -156,6 +160,10 @@ function createSlot(index) {
     x: 0,
     y: 0,
     scale: BASE_NODE_SCALE,
+    lastX: NaN,
+    lastY: NaN,
+    lastScale: NaN,
+    lastOpacity: NaN,
     activeBlend: 0,
     wasVisible: false,
     wasInteractive: false,
@@ -397,6 +405,7 @@ export function mount(stage) {
   let raf = 0;
   let lastNow = 0;
   let smoothDt = 1 / 60;
+  let bgAccum = 0;
   let cloudAccum = 0;
   let lastFrameCost = 0;
   let visible = !document.hidden;
@@ -723,8 +732,20 @@ export function mount(stage) {
       slot.y = y;
       slot.scale = scale;
 
-      slot.btn.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(3)})`;
-      slot.btn.style.opacity = finalOpacity.toFixed(3);
+      if (
+        !(Math.abs(x - slot.lastX) < NODE_POS_EPS) ||
+        !(Math.abs(y - slot.lastY) < NODE_POS_EPS) ||
+        !(Math.abs(scale - slot.lastScale) < NODE_SCALE_EPS)
+      ) {
+        slot.lastX = x;
+        slot.lastY = y;
+        slot.lastScale = scale;
+        slot.btn.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(3)})`;
+      }
+      if (!(Math.abs(finalOpacity - slot.lastOpacity) < NODE_OPACITY_EPS)) {
+        slot.lastOpacity = finalOpacity;
+        slot.btn.style.opacity = finalOpacity.toFixed(3);
+      }
 
       const interactive = vis >= INTERACT_VIS_MIN;
       if (interactive !== slot.wasInteractive) {
@@ -738,8 +759,8 @@ export function mount(stage) {
       }
     }
 
-    if (bg) {
-      bg.step(dt, staticMode);
+    if (bg && (staticMode || dt <= 0)) {
+      bg.step(0, staticMode);
     }
 
     updateStrings(dt, staticMode, activeSlot);
@@ -766,9 +787,21 @@ export function mount(stage) {
     const t0 = performance.now();
     paint(smoothDt);
 
+    let bgStepped = false;
+    if (bg) {
+      bgAccum += rawDt;
+      if (bg.hasActiveStreaks() || bgAccum >= BG_IDLE_INTERVAL) {
+        bg.step(bgAccum, false);
+        bgAccum = 0;
+        bgStepped = true;
+      }
+    }
+
     if (fx) {
       cloudAccum += rawDt;
-      if (cloudAccum >= CLOUD_TICK_INTERVAL) {
+      // Stagger center orb onto alternating frames when sky background just updated.
+      const due = cloudAccum >= CLOUD_TICK_INTERVAL && (!bgStepped || cloudAccum >= CLOUD_TICK_INTERVAL * 1.5);
+      if (due) {
         if (lastFrameCost < CLOUD_BUDGET_MS) {
           fx.step(cloudAccum);
           cloudAccum = 0;
@@ -785,6 +818,7 @@ export function mount(stage) {
   const startLoop = () => {
     if (raf || destroyed || !visible || !intersecting || reducedMotion.matches) return;
     lastNow = 0;
+    bgAccum = 0;
     cloudAccum = 0;
     lastFrameCost = 0;
     raf = requestAnimationFrame(tick);

@@ -381,7 +381,7 @@ const ParticleFX = (function createParticleFX(SHAPES) {
 		const canvas = document.createElement('canvas');
 		canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block';
 		host.appendChild(canvas);
-		const ctx = canvas.getContext('2d');
+		const ctx = canvas.getContext('2d', { alpha: !!s.render.transparent });
 		const off = document.createElement('canvas');
 		const octx = off.getContext('2d');
 		const reduced = !opts.forceMotion && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -397,6 +397,8 @@ const ParticleFX = (function createParticleFX(SHAPES) {
 		let rh = 0;
 		let image = null;
 		let buf = null;
+		let prevMinY = 0;
+		let prevMaxY = -1;
 		let ink = false;
 		let bgCss = '#000000';
 		let lights = 0;
@@ -571,6 +573,8 @@ const ParticleFX = (function createParticleFX(SHAPES) {
 				off.height = h;
 				image = octx.createImageData(w, h);
 				buf = new Uint32Array(image.data.buffer);
+				prevMinY = 0;
+				prevMaxY = -1;
 			}
 		}
 		function aim(k, az, el) {
@@ -657,6 +661,8 @@ const ParticleFX = (function createParticleFX(SHAPES) {
 			setLights(dt);
 			const lightCount = lights;
 			const ambient = l.ambient;
+			// Ambient >= 1 makes bright === 1 identically on dark backgrounds; skip per-particle shader.
+			const applyLight = lightCount > 0 && (ink || ambient < 1);
 			const strength = l.strength;
 			const specWeight = l.specular * SPEC_GAIN;
 			const rimWeight = l.rim * (lightCount > 1 ? 1 : RIM_SUBTLE);
@@ -680,7 +686,13 @@ const ParticleFX = (function createParticleFX(SHAPES) {
 			const size = Math.max(1, Math.round(r.size));
 			const smooth = r.smooth && tierOf().smooth;
 			const active = Math.floor(n * progress);
-			buf.fill(0);
+			if (prevMaxY >= prevMinY) {
+				buf.fill(0, prevMinY * rw, (prevMaxY + 1) * rw);
+			}
+			let minX = rw;
+			let minY = rh;
+			let maxX = -1;
+			let maxY = -1;
 			for (let i = 0; i < active; i++) {
 				let x = tx[i] * scale;
 				let y = ty[i] * scale;
@@ -710,9 +722,18 @@ const ParticleFX = (function createParticleFX(SHAPES) {
 				const f = (S * CAM_DIST) / depth;
 				const scrX = cx + x1 * f;
 				const scrY = cy - y2 * f;
+				const sx = scrX | 0;
+				const sy = scrY | 0;
 				const d = Math.min(1, Math.max(0, z2 * DEPTH_RANGE + 0.5));
+				let side = 2;
+				if (smooth) {
+					if (scrX < 0 || scrY < 0 || sx >= rw - 1 || sy >= rh - 1) continue;
+				} else {
+					side = d >= NEAR_DEPTH ? size : Math.max(1, size - 1);
+					if (scrX < 0 || scrY < 0 || sx > rw - side || sy > rh - side) continue;
+				}
 				let shade = MIN_FADE + (1 - MIN_FADE) * d;
-				if (lightCount) {
+				if (applyLight) {
 					let nx = normX[i];
 					let ny = normY[i];
 					let nz = normZ[i];
@@ -749,10 +770,13 @@ const ParticleFX = (function createParticleFX(SHAPES) {
 					shade *= ink ? 1 - INK_LIT * bright : bright;
 				}
 				const base = pc[i] << SHADE_SHIFT;
-				const sx = scrX | 0;
-				const sy = scrY | 0;
+				if (sx < minX) minX = sx;
+				if (sy < minY) minY = sy;
+				const ex = sx + side - 1;
+				const ey = sy + side - 1;
+				if (ex > maxX) maxX = ex;
+				if (ey > maxY) maxY = ey;
 				if (smooth) {
-					if (scrX < 0 || scrY < 0 || sx >= rw - 1 || sy >= rh - 1) continue;
 					const wx = scrX - sx;
 					const wy = scrY - sy;
 					const peak = shade * SHADE_MAX;
@@ -762,8 +786,6 @@ const ParticleFX = (function createParticleFX(SHAPES) {
 					plot(at + rw, base, peak * (1 - wx) * wy);
 					plot(at + rw + 1, base, peak * wx * wy);
 				} else {
-					const side = d >= NEAR_DEPTH ? size : Math.max(1, size - 1);
-					if (scrX < 0 || scrY < 0 || sx > rw - side || sy > rh - side) continue;
 					const color = lut[base | ((shade * SHADE_MAX + 0.5) | 0)];
 					let at = sy * rw + sx;
 					for (let row = 0; row < side; row++, at += rw) {
@@ -771,7 +793,8 @@ const ParticleFX = (function createParticleFX(SHAPES) {
 					}
 				}
 			}
-			octx.putImageData(image, 0, 0);
+			prevMinY = minY;
+			prevMaxY = maxY;
 			ctx.globalAlpha = 1 - r.trail;
 			if (r.transparent) {
 				ctx.globalCompositeOperation = 'destination-out';
@@ -782,7 +805,12 @@ const ParticleFX = (function createParticleFX(SHAPES) {
 			ctx.fillRect(0, 0, rw, rh);
 			ctx.globalAlpha = 1;
 			ctx.globalCompositeOperation = 'source-over';
-			ctx.drawImage(off, 0, 0);
+			if (maxX >= minX && maxY >= minY) {
+				const dw = maxX - minX + 1;
+				const dh = maxY - minY + 1;
+				octx.putImageData(image, 0, 0, minX, minY, dw, dh);
+				ctx.drawImage(off, minX, minY, dw, dh, minX, minY, dw, dh);
+			}
 		}
 		function retarget(value) {
 			adapt = value;

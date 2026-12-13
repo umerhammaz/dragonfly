@@ -6,6 +6,7 @@ const EXIT_CLEANUP_MS = 340;
 const SQUISH_MS = 140;
 const WHEEL_COOLDOWN_MS = 240;
 const WIDTH_BUFFER_PX = 2;
+const CLOUD_HOST_SIZE = 640;
 const CLOUD_SCALE_BOOST = 1.12;
 const CLOUD_SCALE_MIN = 0.35;
 const CLOUD_SCALE_MAX = 0.72;
@@ -80,8 +81,9 @@ export function mount(stage) {
       }
     }
 
+    const hostScale = frameMin > 0 ? (frameMin * scale) / CLOUD_HOST_SIZE : scale;
     bgHost.style.setProperty("--cloud-auto-y", `${offsetY}px`);
-    bgHost.style.setProperty("--cloud-scale", scale.toFixed(3));
+    bgHost.style.setProperty("--cloud-scale", hostScale.toFixed(4));
   };
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");

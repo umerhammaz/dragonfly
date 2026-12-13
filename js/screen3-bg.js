@@ -426,13 +426,15 @@ function drawPlateMarks(g, width, height, isMobile) {
 }
 
 export function mountScreen3Bg(host) {
+  const staticCanvas = document.createElement("canvas");
+  staticCanvas.className = "screen3-bg__canvas";
+  host.appendChild(staticCanvas);
+  const staticCtx = staticCanvas.getContext("2d");
+
   const canvas = document.createElement("canvas");
   canvas.className = "screen3-bg__canvas";
   host.appendChild(canvas);
   const ctx = canvas.getContext("2d");
-
-  const staticCanvas = document.createElement("canvas");
-  const staticCtx = staticCanvas.getContext("2d");
 
   const sprites = NEBULA_VEILS.map((_, i) => bakeNebulaSprite(BG_SEED + (i + 1) * 97));
   const grainPattern = staticCtx ? staticCtx.createPattern(bakeGrainTile(BG_SEED ^ 0x77b), "repeat") : null;
@@ -456,7 +458,8 @@ export function mountScreen3Bg(host) {
   let height = 0;
   let dpr = 1;
   let isMobile = false;
-  let stars = [];
+  let staticStars = [];
+  let twinkleStars = [];
   let bottomGrad = null;
 
   let orbX = 0;
@@ -553,6 +556,33 @@ export function mountScreen3Bg(host) {
     headerGrad.addColorStop(1, "rgba(0,0,0,0)");
     staticCtx.fillStyle = headerGrad;
     staticCtx.fillRect(0, 0, width, HEADER_QUIET_Y + HEADER_QUIET_R);
+
+    // 5. Bake non-twinkling deep-field stars once instead of redrawing every frame.
+    const wr2 = wr * wr;
+    for (let i = 0; i < staticStars.length; i++) {
+      const st = staticStars[i];
+      const x = st.nx * width;
+      const y = st.ny * height;
+      const dx = x - wx;
+      const dy = y - wy;
+      const d2 = dx * dx + dy * dy;
+      let wellAtt = 1;
+      if (d2 < wr2) {
+        const ratio = Math.sqrt(d2) / wr;
+        wellAtt = 0.22 + 0.78 * ratio * ratio;
+      }
+      const alpha = st.alpha * wellAtt;
+      if (alpha < 0.015) continue;
+      staticCtx.fillStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
+      staticCtx.beginPath();
+      staticCtx.arc(x, y, st.r, 0, TAU);
+      staticCtx.fill();
+    }
+
+    if (bottomGrad) {
+      staticCtx.fillStyle = bottomGrad;
+      staticCtx.fillRect(0, height * BOTTOM_FADE_START, width, height * (1 - BOTTOM_FADE_START) + 2);
+    }
   };
 
   const syncSize = () => {
@@ -572,13 +602,19 @@ export function mountScreen3Bg(host) {
     staticCanvas.width = cw;
     staticCanvas.height = ch;
 
-    if (!stars.length || nextMobile !== isMobile) {
+    if ((!staticStars.length && !twinkleStars.length) || nextMobile !== isMobile) {
       isMobile = nextMobile;
-      stars = buildStars(isMobile);
+      const allStars = buildStars(isMobile);
+      staticStars = [];
+      twinkleStars = [];
+      for (let i = 0; i < allStars.length; i++) {
+        if (allStars[i].twinkleRate > 0) twinkleStars.push(allStars[i]);
+        else staticStars.push(allStars[i]);
+      }
     }
 
-    if (ctx) {
-      bottomGrad = ctx.createLinearGradient(0, h * BOTTOM_FADE_START, 0, h);
+    if (staticCtx) {
+      bottomGrad = staticCtx.createLinearGradient(0, h * BOTTOM_FADE_START, 0, h);
       bottomGrad.addColorStop(0, "rgba(0,0,0,0)");
       bottomGrad.addColorStop(0.58, `rgba(0,0,0,${BOTTOM_FADE_MID_ALPHA})`);
       bottomGrad.addColorStop(1, "rgba(0,0,0,1)");
@@ -689,16 +725,17 @@ export function mountScreen3Bg(host) {
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    ctx.drawImage(staticCanvas, 0, 0, width, height);
 
-    // 1. Deep-field star dust
+    // 1. Dynamic twinkling stars only (static stars & nebulae stay on staticCanvas).
     const wellX = orbX || width * 0.5;
     const wellY = orbY || height * 0.52;
     const wellR = orbWellR || Math.min(width, height) * 0.34;
     const wellR2 = wellR * wellR;
+    const fadeTop = height * BOTTOM_FADE_START;
+    const fadeSpan = Math.max(1, height - fadeTop);
 
-    for (let i = 0; i < stars.length; i++) {
-      const st = stars[i];
+    for (let i = 0; i < twinkleStars.length; i++) {
+      const st = twinkleStars[i];
       const x = st.nx * width;
       const y = st.ny * height;
 
@@ -710,11 +747,11 @@ export function mountScreen3Bg(host) {
         const ratio = Math.sqrt(d2) / wellR;
         wellAtt = 0.22 + 0.78 * ratio * ratio;
       }
+      if (y > fadeTop) {
+        wellAtt *= Math.max(0, 1 - (y - fadeTop) / fadeSpan);
+      }
 
-      const twinkle =
-        staticMode || st.twinkleRate === 0
-          ? 1
-          : 0.76 + 0.24 * Math.sin(clock * st.twinkleRate + st.twinklePhase);
+      const twinkle = staticMode ? 1 : 0.76 + 0.24 * Math.sin(clock * st.twinkleRate + st.twinklePhase);
       const alpha = st.alpha * twinkle * wellAtt;
       if (alpha < 0.015) continue;
 
@@ -805,11 +842,6 @@ export function mountScreen3Bg(host) {
       }
     }
 
-    // 3. Bottom headline floor dissolve into pure black
-    if (bottomGrad) {
-      ctx.fillStyle = bottomGrad;
-      ctx.fillRect(0, height * BOTTOM_FADE_START, width, height * (1 - BOTTOM_FADE_START) + 2);
-    }
   };
 
   const ro = new ResizeObserver(syncSize);
@@ -817,6 +849,9 @@ export function mountScreen3Bg(host) {
   syncSize();
 
   return {
+    hasActiveStreaks() {
+      return streaks.length > 0 || embers.length > 0;
+    },
     setOrbZone(x, y, radius) {
       orbX = x;
       orbY = y;
@@ -845,6 +880,7 @@ export function mountScreen3Bg(host) {
       embers.length = 0;
       queuedStreaks.length = 0;
       staticCanvas.width = 0;
+      staticCanvas.remove();
       canvas.width = 0;
       canvas.remove();
     }

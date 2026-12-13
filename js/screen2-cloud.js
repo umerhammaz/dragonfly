@@ -262,6 +262,9 @@ function createRenderer(host, preset, cloud, opts = {}) {
   let rh = 0;
   let image = null;
   let buf = null;
+  let prevMinY = 0;
+  let prevMaxY = -1;
+  const trailFill = render.trail > 0.005 ? "rgba(0,0,0," + (1 - render.trail).toFixed(3) + ")" : "";
   let dirCount = 0;
   let spCount = 0;
   let adapt = 1;
@@ -604,38 +607,9 @@ function createRenderer(host, preset, cloud, opts = {}) {
     off.height = rh;
     image = octx.createImageData(rw, rh);
     buf = new Uint32Array(image.data.buffer);
+    prevMinY = 0;
+    prevMaxY = -1;
     if (reduced && n > 0) renderScene(0);
-  }
-
-  function plotPixel(x, y, col) {
-    if (x < 0 || y < 0 || x >= rw || y >= rh) return;
-    const idx = y * rw + x;
-    const a = (col >>> 24) + (buf[idx] >>> 24);
-    buf[idx] = ((a > 255 ? 255 : a) << 24) | 0x00ffffff;
-  }
-
-  function plotSplat(fx, fy, cIdx, shade, size, smooth) {
-    const ix = fx | 0;
-    const iy = fy | 0;
-    if (ix < -3 || iy < -3 || ix >= rw + 3 || iy >= rh + 3) return;
-    const sh = Math.max(0, Math.min(SHADE_MAX, shade | 0));
-    const base = cIdx << SHADE_SHIFT;
-    if (!smooth) {
-      const col = lut[base | sh];
-      const r = Math.max(1, Math.round(size));
-      const off0 = -((r - 1) >> 1);
-      for (let dy = 0; dy < r; dy++) {
-        for (let dx = 0; dx < r; dx++) plotPixel(ix + off0 + dx, iy + off0 + dy, col);
-      }
-      return;
-    }
-    const wx = fx - ix;
-    const wy = fy - iy;
-    const g = Math.min(SHADE_MAX, sh * SPLAT_GAIN);
-    plotPixel(ix, iy, lut[base | Math.min(SHADE_MAX, (g * (1 - wx) * (1 - wy)) | 0)]);
-    plotPixel(ix + 1, iy, lut[base | Math.min(SHADE_MAX, (g * wx * (1 - wy)) | 0)]);
-    plotPixel(ix, iy + 1, lut[base | Math.min(SHADE_MAX, (g * (1 - wx) * wy) | 0)]);
-    plotPixel(ix + 1, iy + 1, lut[base | Math.min(SHADE_MAX, (g * wx * wy) | 0)]);
   }
 
   function renderScene(dt) {
@@ -656,11 +630,20 @@ function createRenderer(host, preset, cloud, opts = {}) {
     const oy = (0.5 + render.y) * rh;
     const zShift = render.z || 0;
     const smooth = render.smooth && tier.smooth;
+    const splatSide = Math.max(1, Math.round(render.size));
+    const splatOff = -((splatSide - 1) >> 1);
     const doLinks = render.links > 0.01;
     const linkStep = doLinks ? Math.max(1, (n / LINK_SAMPLE) | 0) : 1;
     let linkCount = 0;
 
-    buf.fill(0);
+    if (prevMaxY >= prevMinY) {
+      buf.fill(0, prevMinY * rw, (prevMaxY + 1) * rw);
+    }
+    let minX = rw;
+    let minY = rh;
+    let maxX = -1;
+    let maxY = -1;
+
     for (let i = 0; i < n; i++) {
       const x = px[i];
       const y = py[i];
@@ -675,6 +658,10 @@ function createRenderer(host, preset, cloud, opts = {}) {
       const invD = 1 / depth;
       const sx = ox + x1 * projScale * invD;
       const sy = oy - y2 * projScale * invD;
+      const ix = sx | 0;
+      const iy = sy | 0;
+      if (ix < -3 || iy < -3 || ix >= rw + 3 || iy >= rh + 3) continue;
+
       const dFade = Math.max(MIN_FADE, Math.min(1, 1 - (depth - NEAR_DEPTH * CAM_DIST) * DEPTH_RANGE));
       let shade = dFade;
 
@@ -714,20 +701,65 @@ function createRenderer(host, preset, cloud, opts = {}) {
         linkY[linkCount] = sy;
         linkCount++;
       }
-      plotSplat(sx, sy, pc[i], (shade * SHADE_MAX) | 0, render.size, smooth);
+
+      const sh = Math.max(0, Math.min(SHADE_MAX, (shade * SHADE_MAX) | 0));
+      const base = pc[i] << SHADE_SHIFT;
+      if (!smooth) {
+        const colA = lut[base | sh] >>> 24;
+        for (let dy = 0; dy < splatSide; dy++) {
+          const py0 = iy + splatOff + dy;
+          if (py0 < 0 || py0 >= rh) continue;
+          const rowOff = py0 * rw;
+          if (py0 < minY) minY = py0;
+          if (py0 > maxY) maxY = py0;
+          for (let dx = 0; dx < splatSide; dx++) {
+            const px0 = ix + splatOff + dx;
+            if (px0 < 0 || px0 >= rw) continue;
+            if (px0 < minX) minX = px0;
+            if (px0 > maxX) maxX = px0;
+            const idx = rowOff + px0;
+            const a = colA + (buf[idx] >>> 24);
+            buf[idx] = ((a > 255 ? 255 : a) << 24) | 0x00ffffff;
+          }
+        }
+      } else {
+        const wx = sx - ix;
+        const wy = sy - iy;
+        const g = Math.min(SHADE_MAX, sh * SPLAT_GAIN);
+        if (ix >= 0 && iy >= 0 && ix < rw - 1 && iy < rh - 1) {
+          if (ix < minX) minX = ix;
+          if (iy < minY) minY = iy;
+          if (ix + 1 > maxX) maxX = ix + 1;
+          if (iy + 1 > maxY) maxY = iy + 1;
+          const at = iy * rw + ix;
+          let a = (lut[base | Math.min(SHADE_MAX, (g * (1 - wx) * (1 - wy)) | 0)] >>> 24) + (buf[at] >>> 24);
+          buf[at] = ((a > 255 ? 255 : a) << 24) | 0x00ffffff;
+          a = (lut[base | Math.min(SHADE_MAX, (g * wx * (1 - wy)) | 0)] >>> 24) + (buf[at + 1] >>> 24);
+          buf[at + 1] = ((a > 255 ? 255 : a) << 24) | 0x00ffffff;
+          a = (lut[base | Math.min(SHADE_MAX, (g * (1 - wx) * wy) | 0)] >>> 24) + (buf[at + rw] >>> 24);
+          buf[at + rw] = ((a > 255 ? 255 : a) << 24) | 0x00ffffff;
+          a = (lut[base | Math.min(SHADE_MAX, (g * wx * wy) | 0)] >>> 24) + (buf[at + rw + 1] >>> 24);
+          buf[at + rw + 1] = ((a > 255 ? 255 : a) << 24) | 0x00ffffff;
+        }
+      }
     }
 
-    octx.putImageData(image, 0, 0);
-    if (render.trail > 0.005) {
-      ctx.save();
+    prevMinY = minY;
+    prevMaxY = maxY;
+    if (trailFill) {
       ctx.globalCompositeOperation = "destination-out";
-      ctx.fillStyle = "rgba(0,0,0," + (1 - render.trail).toFixed(3) + ")";
+      ctx.fillStyle = trailFill;
       ctx.fillRect(0, 0, rw, rh);
-      ctx.restore();
+      ctx.globalCompositeOperation = "source-over";
     } else {
       ctx.clearRect(0, 0, rw, rh);
     }
-    ctx.drawImage(off, 0, 0);
+    if (maxX >= minX && maxY >= minY) {
+      const dw = maxX - minX + 1;
+      const dh = maxY - minY + 1;
+      octx.putImageData(image, 0, 0, minX, minY, dw, dh);
+      ctx.drawImage(off, minX, minY, dw, dh, minX, minY, dw, dh);
+    }
 
     if (doLinks && linkCount > 1) {
       const maxDist = minDim * LINK_SPAN * (0.4 + render.links * 0.9);

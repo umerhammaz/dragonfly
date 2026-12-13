@@ -20,7 +20,6 @@ initRouter(stage, {
 window.SmokedGlassCursor?.update({
   size: 1.4,
   light: 1,
-  shadow: 1,
   frost: 0.9,
   glow: 1,
 });

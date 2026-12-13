@@ -4,8 +4,12 @@
   --cloud-y: 0px;
   --cloud-auto-y: 0px;
   position: absolute;
-  inset: 0;
-  transform: translate(var(--cloud-x), calc(var(--cloud-auto-y) + var(--cloud-y))) scale(var(--cloud-scale));
+  left: 50%;
+  top: 50%;
+  width: 640px;
+  height: 640px;
+  transform: translate(calc(-50% + var(--cloud-x)), calc(-50% + var(--cloud-auto-y) + var(--cloud-y)))
+    scale(var(--cloud-scale));
   transform-origin: center;
   z-index: 0;
   pointer-events: none;

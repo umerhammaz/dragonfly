@@ -155,7 +155,10 @@ export function initRouter(stage, { onRouteChange } = {}) {
     }
 
     onRouteChange?.(routeId);
-    requestAnimationFrame(() => stage.classList.remove("is-transitioning"));
+    requestAnimationFrame(() => {
+      stage.classList.remove("is-transitioning");
+      window.SmokedGlassCursor?.sync?.();
+    });
   };
 
   window.addEventListener("hashchange", render);

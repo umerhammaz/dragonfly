@@ -18,7 +18,7 @@
 
   const TINY_SHAKE = 1.4;
   const MAX_PUSH = 18;
-  const SPEED_FADE = 14;
+  const SPEED_FADE = 18;
   const DENY_SHAKE_MS = 210;
 
   const MAX_DRIFT_STEP = 26;
@@ -28,25 +28,26 @@
   const DRIFT_SPAN_X = 11;
   const DRIFT_SPAN_Y = 7;
 
-  const CHASE_SHADOW = 16;
-  const CHASE_LIGHT = 13;
-  const CHASE_DRIFT = 8;
+  const CHASE_LIGHT = 16;
+  const CHASE_DRIFT = 14;
 
-  const REST_GAP = 0.08;
-  const REST_TURN = 0.004;
+  const REST_GAP = 0.2;
+  const REST_TURN = 0.012;
 
   const LAMP_X_SHARE = 0.5;
   const LAMP_Y_SHARE = 0.28;
   const DEFAULT_LIGHT_ANGLE = -Math.PI * 0.72;
-
-  const SHADOW_DIST = 5.5;
-  const SHADOW_TRAIL = 0.28;
   const LIGHT_TILT = 0.024;
-  const HOVER_LIFT = 1.42;
-  const CLICK_PULL = 0.18;
 
-  const PROBE_BUDGET_MS = 3;
-  const PROBE_COOLDOWN_MS = 4000;
+  const ARROW_RIM_URL =
+    "url(\"data:image/svg+xml," +
+    encodeURIComponent(
+      "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 26' fill='none'>" +
+        "<polygon points='0,0 20,14 9.9,17.9 2,23.9' stroke='rgba(0,0,0,0.48)' stroke-width='1.5' stroke-linejoin='miter'/>" +
+        "<polygon points='0,0 20,14 9.9,17.9 2,23.9' stroke='rgba(255,255,255,0.74)' stroke-width='0.85' stroke-linejoin='miter'/>" +
+        "</svg>"
+    ) +
+    "\")";
 
   const DIAL_RULES = {
     size: { min: 0.8, max: 2, fallback: 1, prop: "--cursor-size" },
@@ -197,6 +198,16 @@
       dragLock: true,
       mask: "<path d='M12 1.8l3.7 4.2h-2.4v4.7H18V8.3l4.2 3.7-4.2 3.7v-2.4h-4.7V18h2.4l-3.7 4.2L8.3 18h2.4v-4.7H6v2.4L1.8 12 6 8.3v2.4h4.7V6H8.3L12 1.8Z'/>",
     },
+    scroll: {
+      w: 24,
+      h: 24,
+      hx: 12,
+      hy: 12,
+      shadowScale: 0,
+      noLift: true,
+      dragLock: true,
+      mask: "<polygon points='12,2.2 17.2,7.8 6.8,7.8'/><circle cx='12' cy='12' r='2.4'/><polygon points='12,21.8 17.2,16.2 6.8,16.2'/>",
+    },
     "all-scroll": {
       w: 24,
       h: 24,
@@ -342,10 +353,9 @@
 
 .studio-cursor {
   --arrow-clip: polygon(0% 0%, 91% 54%, 45% 69%, 9% 92%);
-  --arrow-core: polygon(8.6% 12.7%, 76.2% 52.6%, 42.2% 64.1%, 15.3% 81.2%);
   --cursor-size: 1;
   --light-power: 0.72;
-  --shadow-power: 0.75;
+  --shadow-power: 0;
   --glass-frost: 0.45;
   --glow-power: 0.25;
   --variant-w: 22px;
@@ -358,7 +368,6 @@
   --spin-y: 0px;
   --spin-size: 20px;
   --spin-cut: 60%;
-  --shadow-fill: rgba(0, 0, 0, 0.22);
   position: fixed;
   inset: 0;
   z-index: 2147483647;
@@ -377,16 +386,11 @@
   opacity: 0;
 }
 
-.cursor-shadow,
 .cursor-tip {
   position: fixed;
   top: 0;
   left: 0;
   will-change: transform;
-}
-
-.cursor-shadow {
-  opacity: var(--shadow-power);
 }
 
 .cursor-scale {
@@ -397,10 +401,10 @@
   transform: scale(var(--cursor-size));
 }
 
-.cursor-shadow-shape,
 .cursor-glow,
 .cursor-body,
 .cursor-face,
+.cursor-rim,
 .cursor-core-glow,
 .cursor-shine,
 .cursor-overlay,
@@ -410,30 +414,31 @@
   display: block;
 }
 
-.cursor-body,
-.cursor-shadow-shape {
+.cursor-body {
   width: var(--variant-w);
   height: var(--variant-h);
   top: calc(-1 * var(--hot-y));
   left: calc(-1 * var(--hot-x));
   transform-origin: var(--hot-x) var(--hot-y);
-  transition: transform 110ms ease, opacity 110ms ease, filter 110ms ease;
-}
-
-.cursor-body {
-  filter:
-    drop-shadow(0 0 0.65px rgba(255, 255, 255, 0.72))
-    drop-shadow(0 0 0.85px rgba(0, 0, 0, 0.56));
+  transition: transform 110ms ease, opacity 110ms ease;
 }
 
 .cursor-face {
   inset: 0;
   overflow: hidden;
   clip-path: var(--arrow-clip);
-  background: rgba(18, 18, 18, calc(0.06 + var(--glass-frost) * 0.24));
-  -webkit-backdrop-filter: blur(calc(1px + var(--glass-frost) * 3.5px));
-  backdrop-filter: blur(calc(1px + var(--glass-frost) * 3.5px));
+  background: rgba(18, 18, 18, calc(0.08 + var(--glass-frost) * 0.24));
+  -webkit-backdrop-filter: blur(calc(0.8px + var(--glass-frost) * 2.2px));
+  backdrop-filter: blur(calc(0.8px + var(--glass-frost) * 2.2px));
   transition: background-color 110ms ease;
+}
+
+/* Crisp dual-contrast rim as a sibling so backdrop-filter is never nested inside a CSS filter. */
+.cursor-rim {
+  inset: 0;
+  background-image: ${ARROW_RIM_URL};
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
 }
 
 .cursor-shine {
@@ -445,8 +450,7 @@
   background:
     radial-gradient(circle at 78% 50%, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.24) 20%, transparent 44%),
     radial-gradient(circle at 18% 50%, rgba(255, 255, 255, 0.26) 0%, transparent 34%);
-  will-change: transform;
-  transition: opacity 110ms ease, filter 110ms ease;
+  transition: opacity 110ms ease;
 }
 
 .glass-drift {
@@ -463,23 +467,6 @@
     rgba(255, 255, 255, 0.08) 62%,
     transparent 76%
   );
-  will-change: transform;
-  transition: opacity 110ms ease;
-}
-
-.cursor-shadow-shape {
-  background: rgba(0, 0, 0, 0.22);
-  clip-path: var(--arrow-clip);
-  filter: blur(2.8px);
-}
-
-.cursor-shadow-shape::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  clip-path: var(--arrow-core);
-  background: radial-gradient(circle at 38% 46%, rgba(255, 255, 255, 0.76) 0%, rgba(255, 255, 255, 0.14) 48%, transparent 72%);
-  opacity: min(1, calc(var(--light-power) * 0.65 + var(--glow-power) * 0.35));
   transition: opacity 110ms ease;
 }
 
@@ -490,22 +477,19 @@
   height: var(--variant-h);
   transform-origin: var(--hot-x) var(--hot-y);
   opacity: var(--glow-power);
-  filter:
-    drop-shadow(0 0 2.5px rgba(255, 255, 255, 0.62))
-    drop-shadow(0 0 8px rgba(255, 255, 255, 0.3));
-  transition: transform 110ms ease, opacity 110ms ease, filter 110ms ease;
+  transition: transform 110ms ease, opacity 110ms ease;
 }
 
 .cursor-glow::before {
   content: "";
   position: absolute;
-  inset: 0;
-  clip-path: var(--arrow-clip);
+  inset: -7px;
+  border-radius: 50%;
   background: radial-gradient(
-    ellipse 70% 64% at 30% 44%,
-    rgba(255, 255, 255, 0.36) 0%,
-    rgba(255, 255, 255, 0.16) 56%,
-    rgba(255, 255, 255, 0.06) 100%
+    ellipse 64% 60% at 38% 45%,
+    rgba(255, 255, 255, 0.26) 0%,
+    rgba(255, 255, 255, 0.1) 42%,
+    transparent 74%
   );
 }
 
@@ -602,15 +586,7 @@
 }
 
 .studio-cursor.is-pressed .cursor-glow {
-  filter:
-    drop-shadow(0 0 1.8px rgba(255, 255, 255, 0.56))
-    drop-shadow(0 0 5px rgba(255, 255, 255, 0.2));
-}
-
-.studio-cursor.is-pressed .cursor-shadow-shape {
-  transform: scale(0.92);
-  opacity: 0.72;
-  filter: blur(1px);
+  opacity: calc(var(--glow-power) * 0.72);
 }
 
 .studio-cursor.is-pressed .cursor-face {
@@ -625,49 +601,29 @@
   opacity: calc(var(--light-power) * 0.88);
 }
 
-.studio-cursor.is-pressed .cursor-shadow-shape::after {
-  opacity: 1;
+.studio-cursor:not([data-variant="default"]):not([data-variant="none"]) .cursor-face {
+  clip-path: none;
+  background: rgba(24, 24, 24, calc(0.18 + var(--glass-frost) * 0.28));
+  -webkit-mask-image: var(--variant-mask);
+  mask-image: var(--variant-mask);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
 }
 
-.studio-cursor:not([data-variant="default"]):not([data-variant="none"]) .cursor-face,
+.studio-cursor:not([data-variant="default"]):not([data-variant="none"]) .cursor-rim {
+  display: none;
+}
+
 .studio-cursor:not([data-variant="default"]):not([data-variant="none"]) .cursor-glow::before {
-  clip-path: none;
-  -webkit-mask-image: var(--variant-mask);
-  mask-image: var(--variant-mask);
-  -webkit-mask-size: 100% 100%;
-  mask-size: 100% 100%;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-}
-
-.studio-cursor:not([data-variant="default"]):not([data-variant="none"]) .cursor-shadow-shape {
-  background: transparent;
-  clip-path: none;
-}
-
-.studio-cursor:not([data-variant="default"]):not([data-variant="none"]) .cursor-shadow-shape::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: var(--shadow-fill);
-  -webkit-mask-image: var(--variant-mask);
-  mask-image: var(--variant-mask);
-  -webkit-mask-size: 100% 100%;
-  mask-size: 100% 100%;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-}
-
-.studio-cursor:not([data-variant="default"]):not([data-variant="none"]) .cursor-shadow-shape::after {
-  clip-path: none;
-  -webkit-mask-image: var(--variant-mask);
-  mask-image: var(--variant-mask);
-  -webkit-mask-size: 86% 86%;
-  mask-size: 86% 86%;
-  -webkit-mask-position: center;
-  mask-position: center;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
+  inset: -4px;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.12) 48%,
+    transparent 76%
+  );
 }
 
 .studio-cursor.is-no-lift.is-hover .cursor-body,
@@ -678,11 +634,6 @@
 .studio-cursor[data-variant="grabbing"] .cursor-body,
 .studio-cursor[data-variant="grabbing"] .cursor-glow {
   transform: scale(0.94);
-}
-
-.studio-cursor[data-variant="grabbing"] .cursor-shadow-shape {
-  transform: scale(0.9);
-  filter: blur(1.4px);
 }
 
 .studio-cursor[data-variant="wait"].is-pressed .cursor-body,
@@ -704,8 +655,6 @@
   .studio-cursor,
   .cursor-body,
   .cursor-face,
-  .cursor-shadow-shape,
-  .cursor-shadow-shape::after,
   .cursor-glow,
   .cursor-core-glow,
   .cursor-shine,
@@ -803,10 +752,25 @@
     };
   }
 
-  function elementSignature(el) {
-    const cls = typeof el.className === "string" ? el.className : el.className ? el.className.baseVal : "";
-    const bodyCls = document.body ? document.body.className : "";
-    return `${cls}|${el.getAttribute("style") || ""}|${bodyCls}`;
+  let queuedOptions = null;
+
+  function findScrollableBox(el) {
+    for (let node = el; node && node !== document.documentElement && node !== document.body; node = node.parentElement) {
+      const hasV = node.scrollHeight > node.clientHeight && node.offsetWidth > node.clientWidth;
+      const hasH = node.scrollWidth > node.clientWidth && node.offsetHeight > node.clientHeight;
+      if (hasV || hasH) {
+        const rect = node.getBoundingClientRect();
+        return {
+          hasV,
+          hasH,
+          vMinX: rect.left + node.clientLeft + node.clientWidth,
+          vMaxX: rect.right,
+          hMinY: rect.top + node.clientTop + node.clientHeight,
+          hMaxY: rect.bottom,
+        };
+      }
+    }
+    return null;
   }
 
   function createSmokedGlassCursor(initialOptions = {}) {
@@ -850,18 +814,13 @@
     root.className = "studio-cursor";
     root.dataset.variant = "default";
 
-    const shadowEl = document.createElement("div");
-    shadowEl.className = "cursor-shadow";
-    const shadowScale = makeSpan("cursor-scale");
-    shadowScale.appendChild(makeSpan("cursor-shadow-shape"));
-    shadowEl.appendChild(shadowScale);
-
     const tipEl = document.createElement("div");
     tipEl.className = "cursor-tip";
     const tipScale = makeSpan("cursor-scale");
     const glowEl = makeSpan("cursor-glow");
     const bodyEl = makeSpan("cursor-body");
     const faceEl = makeSpan("cursor-face");
+    const rimEl = makeSpan("cursor-rim");
     const coreGlowEl = makeSpan("cursor-core-glow");
     const glassDriftEl = makeSpan("glass-drift");
     const shineEl = makeSpan("cursor-shine");
@@ -869,10 +828,10 @@
     const spinnerEl = makeSpan("cursor-spinner");
 
     faceEl.append(coreGlowEl, glassDriftEl, shineEl);
-    bodyEl.append(faceEl, overlayEl, spinnerEl);
+    bodyEl.append(faceEl, rimEl, overlayEl, spinnerEl);
     tipScale.append(glowEl, bodyEl);
     tipEl.appendChild(tipScale);
-    root.append(shadowEl, tipEl);
+    root.appendChild(tipEl);
     shadow.appendChild(root);
 
     let shadowStyleHandle = null;
@@ -897,9 +856,8 @@
     let lastTarget = null;
     let lastTopLayer = null;
     let denyTimer = 0;
-
-    const probeCache = new WeakMap();
-    let probeBlockedUntil = 0;
+    let activeScrollBox = null;
+    let isNativeYield = false;
 
     let screenW = window.innerWidth;
     let screenH = window.innerHeight;
@@ -908,6 +866,7 @@
     let mouseY = 0;
     let lastMouseX = 0;
     let lastMouseY = 0;
+    let tipDirty = false;
     let pendingTargetSync = false;
     let pendingScrollSync = false;
     let pendingTarget = null;
@@ -916,12 +875,12 @@
 
     let pushX = 0;
     let pushY = 0;
-    let shadowX = 0;
-    let shadowY = 0;
     let lightAngle = DEFAULT_LIGHT_ANGLE;
     let targetAngle = DEFAULT_LIGHT_ANGLE;
     let driftPhase = 0;
     let targetDrift = 0;
+    let paintedAngle = NaN;
+    let paintedDrift = NaN;
 
     let loopId = 0;
     let lastClock = 0;
@@ -1079,65 +1038,6 @@
       return hasVariant(raw) ? raw : null;
     }
 
-    function probeComputedCursor(el) {
-      if (!opts.autoDetect) {
-        return null;
-      }
-
-      const now = performance.now();
-      const sig = elementSignature(el);
-      const cached = probeCache.get(el);
-      if (cached && cached.sig === sig) {
-        return cached.cursor;
-      }
-
-      if (now < probeBlockedUntil) {
-        return null;
-      }
-
-      const wasSuppressed = isSuppressed;
-      let raw = "";
-      const start = performance.now();
-      try {
-        if (wasSuppressed) {
-          if (docSuppressHandle) {
-            docSuppressHandle.setEnabled(false);
-          }
-          if (sharedShadowSuppressSheet) {
-            sharedShadowSuppressSheet.disabled = true;
-          }
-          for (const handle of piercedShadows.values()) {
-            if (handle) {
-              handle.setEnabled(false);
-            }
-          }
-        }
-        raw = window.getComputedStyle(el).cursor;
-      } finally {
-        if (wasSuppressed) {
-          if (docSuppressHandle) {
-            docSuppressHandle.setEnabled(true);
-          }
-          if (sharedShadowSuppressSheet) {
-            sharedShadowSuppressSheet.disabled = false;
-          }
-          for (const handle of piercedShadows.values()) {
-            if (handle) {
-              handle.setEnabled(true);
-            }
-          }
-        }
-      }
-
-      if (performance.now() - start > PROBE_BUDGET_MS) {
-        probeBlockedUntil = performance.now() + PROBE_COOLDOWN_MS;
-      }
-
-      const cursor = parseComputedCursor(raw);
-      probeCache.set(el, { sig, cursor });
-      return cursor;
-    }
-
     function resolveVariant(el) {
       const globalVariant = document.documentElement.dataset.cursor;
       if (globalVariant && hasVariant(globalVariant)) {
@@ -1155,10 +1055,7 @@
       const explicit = el.closest("[data-cursor]");
       if (explicit) {
         const requested = explicit.dataset.cursor;
-        if (requested === "auto") {
-          return "default";
-        }
-        if (hasVariant(requested)) {
+        if (requested && requested !== "auto" && hasVariant(requested)) {
           return requested;
         }
       }
@@ -1181,11 +1078,6 @@
 
       if (el.closest(TEXT_MATCH)) {
         return "text";
-      }
-
-      const probed = probeComputedCursor(el);
-      if (probed) {
-        return probed;
       }
 
       if (el.closest("[draggable='true']")) {
@@ -1230,8 +1122,14 @@
         }
       }
 
+      activeScrollBox = findScrollableBox(el);
       const resolved = resolveVariant(el);
-      if (resolved === "__native__") {
+      isNativeYield = resolved === "__native__";
+      const onScrollbar =
+        activeScrollBox !== null &&
+        ((activeScrollBox.hasV && mouseX >= activeScrollBox.vMinX && mouseX <= activeScrollBox.vMaxX) ||
+          (activeScrollBox.hasH && mouseY >= activeScrollBox.hMinY && mouseY <= activeScrollBox.hMaxY));
+      if (isNativeYield || onScrollbar) {
         setYielded(true);
         return;
       }
@@ -1266,44 +1164,34 @@
     }
 
     function paintTip() {
-      tipEl.style.transform = `translate3d(${Math.round(mouseX)}px, ${Math.round(mouseY)}px, 0)`;
+      tipEl.style.transform = `translate3d(${mouseX}px, ${mouseY}px, 0)`;
     }
 
     function paintAura() {
-      const sx = (mouseX + shadowX).toFixed(2);
-      const sy = (mouseY + shadowY).toFixed(2);
-      shadowEl.style.transform = `translate3d(${sx}px, ${sy}px, 0)`;
-
-      shineEl.style.transform = `rotate(${lightAngle.toFixed(3)}rad)`;
+      if (paintedAngle !== lightAngle) {
+        paintedAngle = lightAngle;
+        shineEl.style.transform = `rotate(${lightAngle.toFixed(3)}rad)`;
+      }
 
       const wave = reducedMotion ? 0 : Math.sin(driftPhase);
-      const gx = (wave * DRIFT_SPAN_X).toFixed(2);
-      const gy = (wave * DRIFT_SPAN_Y).toFixed(2);
-      glassDriftEl.style.transform = `translate3d(${gx}px, ${gy}px, 0)`;
+      if (paintedDrift !== wave) {
+        paintedDrift = wave;
+        const gx = (wave * DRIFT_SPAN_X).toFixed(2);
+        const gy = (wave * DRIFT_SPAN_Y).toFixed(2);
+        glassDriftEl.style.transform = `translate3d(${gx}px, ${gy}px, 0)`;
+      }
     }
 
-    function computeTargets() {
-      const spec = VARIANTS[variantName];
-      const lift = isPressed ? CLICK_PULL : isHover && !spec.noLift ? HOVER_LIFT : 1;
-      const dropScale = lift * opts.size * spec.shadowScale;
-      const trailX = reducedMotion ? 0 : pushX * SHADOW_TRAIL * dropScale;
-      const trailY = reducedMotion ? 0 : pushY * SHADOW_TRAIL * dropScale;
-
+    function computeLightTarget() {
       const toLampX = screenW * LAMP_X_SHARE - mouseX;
       const toLampY = -screenH * LAMP_Y_SHARE - mouseY;
       const lampDist = Math.hypot(toLampX, toLampY) || 1;
       const ux = toLampX / lampDist;
       const uy = toLampY / lampDist;
-      const baseDist = SHADOW_DIST * dropScale;
 
       const tiltX = reducedMotion ? 0 : pushX * LIGHT_TILT;
       const tiltY = reducedMotion ? 0 : pushY * LIGHT_TILT;
       targetAngle = Math.atan2(uy - tiltY, ux - tiltX);
-
-      return {
-        x: -ux * baseDist - trailX,
-        y: -uy * baseDist - trailY,
-      };
     }
 
     function syncPressed(nextPressed) {
@@ -1312,7 +1200,6 @@
       }
       isPressed = nextPressed;
       root.classList.toggle("is-pressed", isPressed);
-      startLoop();
     }
 
     function tick(now) {
@@ -1321,14 +1208,43 @@
         return;
       }
 
+      if (tipDirty) {
+        tipDirty = false;
+        const stepX = mouseX - lastMouseX;
+        const stepY = mouseY - lastMouseY;
+        lastMouseX = mouseX;
+        lastMouseY = mouseY;
+
+        if (Math.hypot(stepX, stepY) >= TINY_SHAKE) {
+          pushX = limit(pushX * 0.55 + stepX * 0.45, -MAX_PUSH, MAX_PUSH);
+          pushY = limit(pushY * 0.55 + stepY * 0.45, -MAX_PUSH, MAX_PUSH);
+          const stripStep = limit(
+            stepX * DRIFT_AXIS_X + stepY * DRIFT_AXIS_Y,
+            -MAX_DRIFT_STEP,
+            MAX_DRIFT_STEP
+          );
+          targetDrift += stripStep * DRIFT_PER_DOT;
+        }
+        paintTip();
+      }
+
       if (pendingTargetSync) {
         pendingTargetSync = false;
-        pierceHostShadowRoots(pendingComposedPath);
-        pendingComposedPath = null;
+        if (pendingComposedPath) {
+          pierceHostShadowRoots(pendingComposedPath);
+          pendingComposedPath = null;
+        }
         syncPressed((pendingButtons & PRIMARY_BUTTON) !== 0);
         syncTarget(pendingTarget, false);
         if (!isAwake) {
           return;
+        }
+      } else if (activeScrollBox && !isNativeYield) {
+        const onScrollbar =
+          (activeScrollBox.hasV && mouseX >= activeScrollBox.vMinX && mouseX <= activeScrollBox.vMaxX) ||
+          (activeScrollBox.hasH && mouseY >= activeScrollBox.hMinY && mouseY <= activeScrollBox.hMaxY);
+        if (onScrollbar !== isYielded) {
+          setYielded(onScrollbar);
         }
       }
 
@@ -1354,44 +1270,34 @@
         pushY = 0;
       }
 
-      const targetShadow = computeTargets();
+      computeLightTarget();
 
       if (reducedMotion) {
-        shadowX = targetShadow.x;
-        shadowY = targetShadow.y;
         lightAngle = targetAngle;
         driftPhase = targetDrift;
         paintAura();
         return;
       }
 
-      const shadowBlend = 1 - Math.exp(-CHASE_SHADOW * elapsed);
       const lightBlend = 1 - Math.exp(-CHASE_LIGHT * elapsed);
       const driftBlend = 1 - Math.exp(-CHASE_DRIFT * elapsed);
 
-      const dx = targetShadow.x - shadowX;
-      const dy = targetShadow.y - shadowY;
       const turn = shortTurn(lightAngle, targetAngle);
       const dDrift = targetDrift - driftPhase;
 
-      shadowX += dx * shadowBlend;
-      shadowY += dy * shadowBlend;
       lightAngle += turn * lightBlend;
       driftPhase += dDrift * driftBlend;
 
       const settled =
+        !tipDirty &&
         !pendingTargetSync &&
         !pendingScrollSync &&
         pushX === 0 &&
         pushY === 0 &&
-        Math.abs(dx) < REST_GAP &&
-        Math.abs(dy) < REST_GAP &&
         Math.abs(turn) < REST_TURN &&
         Math.abs(dDrift) < REST_TURN;
 
       if (settled) {
-        shadowX = targetShadow.x;
-        shadowY = targetShadow.y;
         lightAngle = targetAngle;
         driftPhase = targetDrift % FULL_TURN;
         targetDrift = driftPhase;
@@ -1430,11 +1336,11 @@
       pushX = 0;
       pushY = 0;
 
-      const initialShadow = computeTargets();
-      shadowX = initialShadow.x;
-      shadowY = initialShadow.y;
+      computeLightTarget();
       lightAngle = targetAngle;
       driftPhase = targetDrift;
+      paintedAngle = NaN;
+      paintedDrift = NaN;
 
       paintTip();
       paintAura();
@@ -1447,6 +1353,7 @@
         return;
       }
       isAwake = false;
+      tipDirty = false;
       pendingTargetSync = false;
       pendingScrollSync = false;
       pendingComposedPath = null;
@@ -1461,9 +1368,12 @@
       isPressed = false;
       isHover = false;
       isYielded = false;
+      isNativeYield = false;
       pressLockedVariant = null;
       lastTarget = null;
+      pendingTarget = null;
       lastTopLayer = null;
+      activeScrollBox = null;
       pushX = 0;
       pushY = 0;
       root.classList.remove("is-awake", "is-pressed", "is-hover", "is-denied", "is-yielded");
@@ -1476,8 +1386,12 @@
     }
 
     function deepTarget(event) {
-      const path = typeof event.composedPath === "function" ? event.composedPath() : null;
-      return { target: path && path.length ? path[0] : event.target, path };
+      const raw = event.target;
+      if (raw && raw.shadowRoot && typeof event.composedPath === "function") {
+        const path = event.composedPath();
+        return { target: path.length ? path[0] : raw, path };
+      }
+      return { target: raw, path: null };
     }
 
     function onMove(event) {
@@ -1486,51 +1400,48 @@
         return;
       }
 
-      const { target, path } = deepTarget(event);
-      if (target && NATIVE_HANDOFF_TAGS.has(target.tagName)) {
+      const rawTarget = event.target;
+      if (rawTarget && NATIVE_HANDOFF_TAGS.has(rawTarget.tagName)) {
         sleep();
         return;
       }
 
-      const x = event.clientX;
-      const y = event.clientY;
-      pendingTarget = target;
-      pendingComposedPath = path;
+      mouseX = event.clientX;
+      mouseY = event.clientY;
       pendingButtons = event.buttons;
 
       if (!isAwake) {
-        wake(x, y);
+        const { target, path } = deepTarget(event);
+        if (target && NATIVE_HANDOFF_TAGS.has(target.tagName)) {
+          return;
+        }
+        wake(mouseX, mouseY);
         if (!isAwake) {
           return;
         }
-        pierceHostShadowRoots(path);
+        pendingTarget = target;
+        if (path) {
+          pierceHostShadowRoots(path);
+        }
         syncPressed((pendingButtons & PRIMARY_BUTTON) !== 0);
         syncTarget(target, true);
         return;
       }
 
-      const stepX = x - lastMouseX;
-      const stepY = y - lastMouseY;
-      const stepDist = Math.hypot(stepX, stepY);
-
-      mouseX = x;
-      mouseY = y;
-      lastMouseX = x;
-      lastMouseY = y;
-
-      if (stepDist >= TINY_SHAKE) {
-        pushX = limit(pushX * 0.55 + stepX * 0.45, -MAX_PUSH, MAX_PUSH);
-        pushY = limit(pushY * 0.55 + stepY * 0.45, -MAX_PUSH, MAX_PUSH);
-        const stripStep = limit(
-          stepX * DRIFT_AXIS_X + stepY * DRIFT_AXIS_Y,
-          -MAX_DRIFT_STEP,
-          MAX_DRIFT_STEP
-        );
-        targetDrift += stripStep * DRIFT_PER_DOT;
+      if (rawTarget !== pendingTarget || (rawTarget && rawTarget.shadowRoot)) {
+        const { target, path } = deepTarget(event);
+        if (target && NATIVE_HANDOFF_TAGS.has(target.tagName)) {
+          sleep();
+          return;
+        }
+        pendingTarget = target;
+        pendingComposedPath = path;
+        pendingTargetSync = true;
+      } else if (((pendingButtons & PRIMARY_BUTTON) !== 0) !== isPressed) {
+        pendingTargetSync = true;
       }
 
-      paintTip();
-      pendingTargetSync = true;
+      tipDirty = true;
       startLoop();
     }
 
@@ -1578,6 +1489,15 @@
         const { target } = deepTarget(event);
         syncTarget(target, true);
       }
+    }
+
+    function sync() {
+      if (!isAwake) {
+        return instance;
+      }
+      pendingScrollSync = true;
+      startLoop();
+      return instance;
     }
 
     function onScroll() {
@@ -1729,6 +1649,7 @@
 
     const instance = {
       update,
+      sync,
       pause,
       resume,
       destroy,
@@ -1738,6 +1659,10 @@
       root.style.setProperty(DIAL_RULES[name].prop, String(opts[name]));
     }
     update(initialOptions);
+    if (queuedOptions) {
+      update(queuedOptions);
+      queuedOptions = null;
+    }
     installStyles();
     ensureHostMounted();
 
@@ -1798,7 +1723,17 @@
     },
     update(options) {
       const inst = api.getInstance();
-      return inst ? inst.update(options) : null;
+      if (inst) {
+        return inst.update(options);
+      }
+      if (options && typeof options === "object") {
+        queuedOptions = Object.assign(queuedOptions || {}, options);
+      }
+      return null;
+    },
+    sync() {
+      const inst = api.getInstance();
+      return inst ? inst.sync() : null;
     },
     pause() {
       const inst = api.getInstance();
