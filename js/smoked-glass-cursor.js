@@ -35,6 +35,22 @@
   const REST_TURN = 0.012;
   const AURA_ANGLE_EPS = 0.012;
   const AURA_DRIFT_EPS = 0.2;
+  const RIM_BAKE_PAD = 6;
+  const SHADOW_BAKE_PAD = 12;
+  const GLOW_BAKE_PAD = 24;
+  const MAX_BAKE_SCALE = 3;
+  const ARROW_CLIP_PTS = [
+    [0, 0],
+    [0.91, 0.54],
+    [0.45, 0.69],
+    [0.09, 0.92],
+  ];
+  const ARROW_CORE_PTS = [
+    [0.086, 0.127],
+    [0.762, 0.526],
+    [0.422, 0.641],
+    [0.153, 0.812],
+  ];
 
   const LAMP_X_SHARE = 0.5;
   const LAMP_Y_SHARE = 0.28;
@@ -400,6 +416,7 @@
 .cursor-glow,
 .cursor-body,
 .cursor-face,
+.cursor-rim,
 .cursor-core-glow,
 .cursor-shine,
 .cursor-overlay,
@@ -714,6 +731,68 @@
   animation: studio-deny 190ms ease;
 }
 
+.cursor-rim {
+  display: none;
+  inset: -6px;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+
+.studio-cursor.is-baked[data-variant] .cursor-body {
+  filter: none;
+}
+
+.studio-cursor.is-baked[data-variant] .cursor-rim {
+  display: block;
+  background-image: var(--rim-img);
+}
+
+.studio-cursor.is-baked[data-variant] .cursor-glow {
+  top: calc(-1 * var(--hot-y) - 24px);
+  left: calc(-1 * var(--hot-x) - 24px);
+  width: calc(var(--variant-w) + 48px);
+  height: calc(var(--variant-h) + 48px);
+  transform-origin: calc(var(--hot-x) + 24px) calc(var(--hot-y) + 24px);
+  filter: none;
+  background-image: var(--glow-img);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+
+.studio-cursor.is-baked[data-variant] .cursor-glow::before {
+  display: none;
+}
+
+.studio-cursor.is-baked.is-pressed[data-variant] .cursor-glow {
+  filter: none;
+  background-image: var(--glow-pressed-img);
+}
+
+.studio-cursor.is-baked[data-variant] .cursor-shadow-shape {
+  top: calc(-1 * var(--hot-y) - 12px);
+  left: calc(-1 * var(--hot-x) - 12px);
+  width: calc(var(--variant-w) + 24px);
+  height: calc(var(--variant-h) + 24px);
+  transform-origin: calc(var(--hot-x) + 12px) calc(var(--hot-y) + 12px);
+  background-color: transparent;
+  background-image: var(--shadow-img);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  clip-path: none;
+  filter: none;
+}
+
+.studio-cursor.is-baked[data-variant] .cursor-shadow-shape::before,
+.studio-cursor.is-baked[data-variant] .cursor-shadow-shape::after {
+  display: none;
+}
+
+.studio-cursor.is-baked.is-pressed[data-variant] .cursor-shadow-shape {
+  filter: none;
+  background-image: var(--shadow-pressed-img);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .studio-cursor,
   .cursor-body,
@@ -738,6 +817,9 @@
 
   const CURRENT_SCRIPT = typeof document !== "undefined" ? document.currentScript : null;
   const variantAssetCache = new Map();
+  const bakedLayerCache = new Map();
+  const maskImgCache = new Map();
+  let canvasFilterSupport = null;
 
   function limit(value, low, high) {
     return value < low ? low : value > high ? high : value;
@@ -752,10 +834,14 @@
     return Object.prototype.hasOwnProperty.call(VARIANTS, name);
   }
 
-  function toSvgMaskUrl(w, h, innerSvg, rot) {
+  function toSvgDataUri(w, h, innerSvg, rot) {
     const body = rot ? `<g transform='rotate(${rot} ${w / 2} ${h / 2})'>${innerSvg}</g>` : innerSvg;
     const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${w} ${h}' fill='#fff'>${body}</svg>`;
-    return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+    return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  }
+
+  function toSvgMaskUrl(w, h, innerSvg, rot) {
+    return `url("${toSvgDataUri(w, h, innerSvg, rot)}")`;
   }
 
   function getVariantAssets(name, spec) {
@@ -768,6 +854,162 @@
       variantAssetCache.set(name, assets);
     }
     return assets;
+  }
+
+  function supportsCanvasFilter() {
+    if (canvasFilterSupport === null) {
+      try {
+        const probe = document.createElement("canvas").getContext("2d");
+        canvasFilterSupport = Boolean(probe && "filter" in probe);
+      } catch {
+        canvasFilterSupport = false;
+      }
+    }
+    return canvasFilterSupport;
+  }
+
+  function getMaskImage(name, spec, onReady) {
+    let entry = maskImgCache.get(name);
+    if (!entry) {
+      const img = new Image();
+      entry = { img, ready: false, failed: false, listeners: new Set() };
+      img.onload = () => {
+        entry.ready = true;
+        for (const cb of entry.listeners) cb();
+        entry.listeners.clear();
+      };
+      img.onerror = () => {
+        entry.failed = true;
+        entry.listeners.clear();
+      };
+      img.src = toSvgDataUri(spec.w, spec.h, spec.mask, spec.rot);
+      maskImgCache.set(name, entry);
+    }
+    if (!entry.ready && !entry.failed && onReady) {
+      entry.listeners.add(onReady);
+    }
+    return entry;
+  }
+
+  function tracePoly(g, pts, w, h) {
+    g.beginPath();
+    g.moveTo(pts[0][0] * w, pts[0][1] * h);
+    for (let i = 1; i < pts.length; i++) {
+      g.lineTo(pts[i][0] * w, pts[i][1] * h);
+    }
+    g.closePath();
+  }
+
+  function bakeVariantLayers(name, spec, scale, light, glow, maskImg) {
+    if (!supportsCanvasFilter() || name === "none") return null;
+    const key = `${name}|${scale.toFixed(2)}|${light.toFixed(2)}|${glow.toFixed(2)}`;
+    const cached = bakedLayerCache.get(key);
+    if (cached) return cached;
+
+    const sw = Math.max(1, Math.round(spec.w * scale));
+    const sh = Math.max(1, Math.round(spec.h * scale));
+    const makeLayer = (w, h) => {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      return { c, g: c.getContext("2d") };
+    };
+
+    const sil = makeLayer(sw, sh);
+    const core = makeLayer(sw, sh);
+    if (!sil.g || !core.g) return null;
+
+    if (name === "default") {
+      sil.g.fillStyle = "#ffffff";
+      tracePoly(sil.g, ARROW_CLIP_PTS, sw, sh);
+      sil.g.fill();
+      core.g.fillStyle = "#ffffff";
+      tracePoly(core.g, ARROW_CORE_PTS, sw, sh);
+      core.g.fill();
+    } else if (maskImg) {
+      sil.g.drawImage(maskImg, 0, 0, sw, sh);
+      const cw = sw * 0.86;
+      const ch = sh * 0.86;
+      core.g.drawImage(maskImg, (sw - cw) * 0.5, (sh - ch) * 0.5, cw, ch);
+    } else {
+      return null;
+    }
+
+    // Hollow outer rim matching .cursor-body drop-shadow without wrapping backdrop-filter.
+    const rimPad = RIM_BAKE_PAD * scale;
+    const rim = makeLayer(Math.round((spec.w + RIM_BAKE_PAD * 2) * scale), Math.round((spec.h + RIM_BAKE_PAD * 2) * scale));
+    rim.g.filter = `drop-shadow(0 0 ${(0.65 * scale).toFixed(2)}px rgba(255, 255, 255, 0.72)) drop-shadow(0 0 ${(0.85 * scale).toFixed(2)}px rgba(0, 0, 0, 0.56))`;
+    rim.g.drawImage(sil.c, rimPad, rimPad, sw, sh);
+    rim.g.filter = "none";
+    rim.g.globalCompositeOperation = "destination-out";
+    rim.g.drawImage(sil.c, rimPad, rimPad, sw, sh);
+
+    const glowSrc = makeLayer(sw, sh);
+    glowSrc.g.save();
+    glowSrc.g.translate(sw * 0.3, sh * 0.44);
+    glowSrc.g.scale(sw * 0.7, sh * 0.64);
+    const gg = glowSrc.g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    gg.addColorStop(0, "rgba(255, 255, 255, 0.36)");
+    gg.addColorStop(0.56, "rgba(255, 255, 255, 0.16)");
+    gg.addColorStop(1, "rgba(255, 255, 255, 0.06)");
+    glowSrc.g.fillStyle = gg;
+    glowSrc.g.fillRect(-2, -2, 4, 4);
+    glowSrc.g.restore();
+    glowSrc.g.globalCompositeOperation = "destination-in";
+    glowSrc.g.drawImage(sil.c, 0, 0);
+
+    const glowPad = GLOW_BAKE_PAD * scale;
+    const gw = Math.round((spec.w + GLOW_BAKE_PAD * 2) * scale);
+    const gh = Math.round((spec.h + GLOW_BAKE_PAD * 2) * scale);
+    const renderGlow = (r1, a1, r2, a2) => {
+      const layer = makeLayer(gw, gh);
+      layer.g.filter = `drop-shadow(0 0 ${(r1 * scale).toFixed(2)}px rgba(255, 255, 255, ${a1})) drop-shadow(0 0 ${(r2 * scale).toFixed(2)}px rgba(255, 255, 255, ${a2}))`;
+      layer.g.drawImage(glowSrc.c, glowPad, glowPad, sw, sh);
+      return `url("${layer.c.toDataURL()}")`;
+    };
+
+    const caustic = makeLayer(sw, sh);
+    const cx = sw * 0.38;
+    const cy = sh * 0.46;
+    const cr = Math.hypot(sw - cx, sh - cy);
+    const cg = caustic.g.createRadialGradient(cx, cy, 0, cx, cy, cr);
+    cg.addColorStop(0, "rgba(255, 255, 255, 0.76)");
+    cg.addColorStop(0.48, "rgba(255, 255, 255, 0.14)");
+    cg.addColorStop(0.72, "rgba(255, 255, 255, 0)");
+    caustic.g.fillStyle = cg;
+    caustic.g.fillRect(0, 0, sw, sh);
+    caustic.g.globalCompositeOperation = "destination-in";
+    caustic.g.drawImage(core.c, 0, 0);
+
+    const shadowPad = SHADOW_BAKE_PAD * scale;
+    const shw = Math.round((spec.w + SHADOW_BAKE_PAD * 2) * scale);
+    const shh = Math.round((spec.h + SHADOW_BAKE_PAD * 2) * scale);
+    const renderShadow = (causticAlpha, blurCss) => {
+      const src = makeLayer(sw, sh);
+      src.g.drawImage(sil.c, 0, 0);
+      src.g.globalCompositeOperation = "source-in";
+      src.g.fillStyle = "rgba(0, 0, 0, 0.22)";
+      src.g.fillRect(0, 0, sw, sh);
+      src.g.globalCompositeOperation = "source-over";
+      src.g.globalAlpha = causticAlpha;
+      src.g.drawImage(caustic.c, 0, 0);
+      const out = makeLayer(shw, shh);
+      out.g.filter = `blur(${(blurCss * scale).toFixed(2)}px)`;
+      out.g.drawImage(src.c, shadowPad, shadowPad, sw, sh);
+      return `url("${out.c.toDataURL()}")`;
+    };
+
+    const restCaustic = Math.min(1, light * 0.65 + glow * 0.35);
+    const restBlur = name === "grabbing" ? 1.4 : 2.8;
+    const baked = {
+      rim: `url("${rim.c.toDataURL()}")`,
+      glow: renderGlow(2.5, 0.62, 8, 0.3),
+      glowPressed: renderGlow(1.8, 0.56, 5, 0.2),
+      shadow: renderShadow(restCaustic, restBlur),
+      shadowPressed: renderShadow(1, 1),
+    };
+    bakedLayerCache.set(key, baked);
+    return baked;
   }
 
   function makeSpan(className) {
@@ -903,11 +1145,12 @@
     const coreGlowEl = makeSpan("cursor-core-glow");
     const glassDriftEl = makeSpan("glass-drift");
     const shineEl = makeSpan("cursor-shine");
+    const rimEl = makeSpan("cursor-rim");
     const overlayEl = makeSpan("cursor-overlay");
     const spinnerEl = makeSpan("cursor-spinner");
 
     faceEl.append(coreGlowEl, glassDriftEl, shineEl);
-    bodyEl.append(faceEl, overlayEl, spinnerEl);
+    bodyEl.append(faceEl, rimEl, overlayEl, spinnerEl);
     tipScale.append(shadowShapeEl, glowEl, bodyEl);
     tipEl.appendChild(tipScale);
     root.appendChild(tipEl);
@@ -1069,6 +1312,56 @@
       }
     }
 
+    let bakedScale = 0;
+
+    function syncBakedVariant() {
+      if (isDestroyed || variantName === "none") {
+        root.classList.remove("is-baked");
+        return;
+      }
+      const spec = VARIANTS[variantName];
+      const dpr = window.devicePixelRatio || 1;
+      const scale = Math.min(MAX_BAKE_SCALE, Math.max(1, dpr * opts.size));
+      bakedScale = scale;
+
+      let maskImg = null;
+      if (variantName !== "default") {
+        if (!spec.mask) {
+          root.classList.remove("is-baked");
+          return;
+        }
+        const targetVariant = variantName;
+        const entry = getMaskImage(targetVariant, spec, () => {
+          if (!isDestroyed && variantName === targetVariant) {
+            syncBakedVariant();
+          }
+        });
+        if (!entry.ready) {
+          root.classList.remove("is-baked");
+          return;
+        }
+        maskImg = entry.img;
+      }
+
+      let baked = null;
+      try {
+        baked = bakeVariantLayers(variantName, spec, scale, opts.light, opts.glow, maskImg);
+      } catch {
+        baked = null;
+      }
+      if (!baked) {
+        root.classList.remove("is-baked");
+        return;
+      }
+
+      root.style.setProperty("--rim-img", baked.rim);
+      root.style.setProperty("--glow-img", baked.glow);
+      root.style.setProperty("--glow-pressed-img", baked.glowPressed);
+      root.style.setProperty("--shadow-img", baked.shadow);
+      root.style.setProperty("--shadow-pressed-img", baked.shadowPressed);
+      root.classList.add("is-baked");
+    }
+
     function applyVariant(nextVariant) {
       const cleanVariant = hasVariant(nextVariant) ? nextVariant : "default";
       if (variantName === cleanVariant) {
@@ -1100,8 +1393,10 @@
         root.style.setProperty("--spin-cut", spec.spinner.cut);
       }
 
+      syncBakedVariant();
+
       if (isAwake) {
-        paintAura();
+        paintAura(true);
         startLoop();
       }
     }
@@ -1435,6 +1730,7 @@
       paintedDriftX = NaN;
       paintedDriftY = NaN;
 
+      syncBakedVariant();
       paintTip();
       paintAura(true);
       root.classList.add("is-awake");
@@ -1626,6 +1922,10 @@
       scrollBoxCache = new WeakMap();
       screenW = window.innerWidth;
       screenH = window.innerHeight;
+      const nextScale = Math.min(MAX_BAKE_SCALE, Math.max(1, (window.devicePixelRatio || 1) * opts.size));
+      if (Math.abs(nextScale - bakedScale) > 0.05) {
+        syncBakedVariant();
+      }
       startLoop();
     }
 
@@ -1672,7 +1972,8 @@
       }
 
       if (isAwake) {
-        paintAura();
+        syncBakedVariant();
+        paintAura(true);
         startLoop();
       }
       return instance;

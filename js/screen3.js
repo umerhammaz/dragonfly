@@ -74,6 +74,7 @@ const BG_PULSAR_INTERVAL = 1 / 20;
 const CLOUD_TICK_INTERVAL = 1 / 30;
 const NODE_POS_EPS = 0.05;
 const NODE_SCALE_EPS = 0.001;
+const DOM_SYNC_STRIDE = 4;
 
 const INTERACT_VIS_MIN = 0.15;
 const MASK_VIS_GAIN = 3.5;
@@ -578,6 +579,7 @@ export function mount(stage) {
   let lastNow = 0;
   let vsyncPeriod = 1 / 60;
   let frameParity = 0;
+  let domSyncCounter = 0;
   let bgAccum = 0;
   let cloudAccum = 0;
   let geomRaf = 0;
@@ -905,6 +907,7 @@ export function mount(stage) {
     const isPausedByInput = hoveredK !== null || lockedK !== null;
     const targetSpeed = staticMode || isPausedByInput ? 0 : BASE_SPEED_SLOTS;
 
+    const pointerMoved = ptrDirty;
     if (ptrDirty) {
       ptrDirty = false;
       const rx = ptrClientX - rigLeft;
@@ -912,6 +915,10 @@ export function mount(stage) {
       ptrInside = rx >= 0 && rx <= rigW && ry >= 0 && ry <= rigH;
       ptrStageX = rx;
       ptrStageY = ry;
+    }
+    const syncDom = dt <= 0 || pointerMoved || domSyncCounter === 0;
+    if (dt > 0) {
+      domSyncCounter = (domSyncCounter + 1) % DOM_SYNC_STRIDE;
     }
 
     if (dt > 0 && !staticMode) {
@@ -1020,6 +1027,7 @@ export function mount(stage) {
       slot.wasActive = isActive;
 
       const interactive = vis >= INTERACT_VIS_MIN;
+      const becameInteractive = interactive && !slot.wasInteractive;
       if (interactive !== slot.wasInteractive) {
         slot.wasInteractive = interactive;
         slot.btn.style.visibility = interactive ? "visible" : "hidden";
@@ -1028,6 +1036,7 @@ export function mount(stage) {
       }
       if (
         interactive &&
+        (becameInteractive || syncDom || slot.hovered || slot.focused) &&
         (
           !(Math.abs(x - slot.lastX) < NODE_POS_EPS) ||
           !(Math.abs(y - slot.lastY) < NODE_POS_EPS) ||
@@ -1082,11 +1091,13 @@ export function mount(stage) {
 
     paint(stepDt);
 
+    let cloudStepped = false;
     if (fx) {
       cloudAccum += stepDt;
       if (cloudAccum >= CLOUD_TICK_INTERVAL && (frameParity === 0 || cloudAccum >= CLOUD_TICK_INTERVAL * 1.5)) {
         fx.step(Math.min(MAX_DT, cloudAccum));
         cloudAccum %= CLOUD_TICK_INTERVAL;
+        cloudStepped = true;
       }
     }
 
@@ -1097,8 +1108,8 @@ export function mount(stage) {
       const due = hasStreaks
         ? true
         : hasPulsar
-          ? bgAccum >= BG_PULSAR_INTERVAL
-          : bgAccum >= BG_IDLE_INTERVAL && (frameParity === 1 || bgAccum >= BG_IDLE_INTERVAL * 1.5);
+          ? !cloudStepped && bgAccum >= BG_PULSAR_INTERVAL
+          : !cloudStepped && bgAccum >= BG_IDLE_INTERVAL && (frameParity === 1 || bgAccum >= BG_IDLE_INTERVAL * 1.5);
       if (due) {
         bg.step(Math.min(MAX_DT, bgAccum), false);
         bgAccum = 0;
