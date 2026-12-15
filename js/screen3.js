@@ -44,6 +44,9 @@ const CURSOR_BOW_PX = 7.5;
 const SPOKE_SPRING_K = 48;
 const SPOKE_SPRING_DAMP = 12.5;
 const SPOKE_GLOW_DAMP = 9;
+const SPOKE_REST_EPS = 0.005;
+const SPOKE_STRAIGHT_EPS = 0.1;
+const SPOKE_IDLE_GLOW_EPS = 0.002;
 
 const CONDUIT_ALPHA = 0.145;
 const CONDUIT_CURVE_PX = 16;
@@ -63,27 +66,39 @@ const BASE_SPEED_SLOTS = 0.32;
 const OUTER_ARC_RAD_PER_SEC = 14 * DEG_TO_RAD;
 const SPEED_DAMP = 7;
 const MAX_DT = 0.05;
-const DT_SMOOTH = 0.28;
-const BG_IDLE_INTERVAL = 1 / 24;
+const VSYNC_SNAP_TOL = 0.002;
+const VSYNC_MIN_PERIOD = 1 / 150;
+const VSYNC_MAX_PERIOD = 1 / 45;
+const BG_IDLE_INTERVAL = 1 / 12;
+const BG_PULSAR_INTERVAL = 1 / 20;
 const CLOUD_TICK_INTERVAL = 1 / 30;
-const CLOUD_BUDGET_MS = 14;
 const NODE_POS_EPS = 0.05;
 const NODE_SCALE_EPS = 0.001;
-const NODE_OPACITY_EPS = 0.002;
 
 const INTERACT_VIS_MIN = 0.15;
 const MASK_VIS_GAIN = 3.5;
 const BASE_NODE_SCALE = 0.78;
 const DEPTH_NODE_SCALE = 0.22;
 const ACTIVE_NODE_BOOST = 0.12;
+const MAX_NODE_SCALE = BASE_NODE_SCALE + DEPTH_NODE_SCALE + ACTIVE_NODE_BOOST;
 const ACTIVE_BLEND_DAMP = 10;
 const DEPTH_MIN_OPACITY = 0.42;
 const DEPTH_CURVE_EXP = 0.82;
+const ICON_TRANSITION_SEC = 0.32;
+const ICON_IDLE_ALPHA = 0.22;
+const ICON_ACTIVE_ALPHA = 0.62;
+const FALLBACK_IDLE_ALPHA = 0.28;
+const FALLBACK_ACTIVE_ALPHA = 0.68;
 
 const SPOTLIGHT_HYSTERESIS = 0.08;
 const HOVER_DWELL_MS = 70;
 const LOCK_DWELL_MS = 3200;
+const AUDIO_COOLDOWN_MS = 45;
 const WIDTH_BUFFER_PX = 2;
+const ORB_FADE_INNER = 0.56;
+
+const MODEL_IMAGES = new Map();
+const spriteAtlasCache = { px: 0, idle: [], active: [] };
 
 function modIndex(k, len) {
   return ((k % len) + len) % len;
@@ -109,6 +124,22 @@ function quadPoint(ax, ay, cx, cy, bx, by, t, out) {
   return out;
 }
 
+function evalCssEase(x) {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  // Solve cubic-bezier(0.25, 0.1, 0.25, 1.0) via 4 Newton steps.
+  let t = x;
+  for (let i = 0; i < 4; i++) {
+    const mt = 1 - t;
+    const cx = 3 * mt * mt * t * 0.25 + 3 * mt * t * t * 0.25 + t * t * t - x;
+    const dx = 3 * mt * mt * 0.25 + 6 * mt * t * 0 + 3 * t * t * 0.75;
+    if (Math.abs(dx) < 1e-5) break;
+    t = clamp(t - cx / dx, 0, 1);
+  }
+  const mt = 1 - t;
+  return 3 * mt * mt * t * 0.1 + 3 * mt * t * t + t * t * t;
+}
+
 function createKnockoutStamp() {
   const c = document.createElement("canvas");
   c.width = KNOCKOUT_TEX_SIZE;
@@ -126,6 +157,78 @@ function createKnockoutStamp() {
   return c;
 }
 
+function bakeModelSprite(entry, px, grayscale, brightness, modelName) {
+  const c = document.createElement("canvas");
+  c.width = px;
+  c.height = px;
+  const g = c.getContext("2d");
+  if (!g) return c;
+
+  if (entry.state === "loaded" && entry.img.naturalWidth > 0 && entry.img.naturalHeight > 0) {
+    const nw = entry.img.naturalWidth;
+    const nh = entry.img.naturalHeight;
+    const ratio = Math.min(px / nw, px / nh);
+    const dw = nw * ratio;
+    const dh = nh * ratio;
+    const dx = (px - dw) * 0.5;
+    const dy = (px - dh) * 0.5;
+    if ("filter" in g) {
+      g.filter = `grayscale(${grayscale}) brightness(${brightness})`;
+      g.drawImage(entry.img, dx, dy, dw, dh);
+      g.filter = "none";
+    } else {
+      g.drawImage(entry.img, dx, dy, dw, dh);
+      const id = g.getImageData(0, 0, px, px);
+      const d = id.data;
+      const keep = 1 - grayscale;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] === 0) continue;
+        const luma = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+        d[i] = Math.min(255, (luma * grayscale + d[i] * keep) * brightness);
+        d[i + 1] = Math.min(255, (luma * grayscale + d[i + 1] * keep) * brightness);
+        d[i + 2] = Math.min(255, (luma * grayscale + d[i + 2] * keep) * brightness);
+      }
+      g.putImageData(id, 0, 0);
+    }
+    return c;
+  }
+
+  if (entry.state === "error") {
+    g.fillStyle = "#f5f5f5";
+    g.font = `600 ${Math.round(px * 0.34)}px "Geist Mono", monospace`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(initialsOf(modelName), px * 0.5, px * 0.5);
+  }
+  return c;
+}
+
+function getModelEntry(model, onReady) {
+  let entry = MODEL_IMAGES.get(model.file);
+  if (!entry) {
+    const img = new Image();
+    img.decoding = "async";
+    entry = { img, state: "loading", listeners: new Set() };
+    img.addEventListener("load", () => {
+      entry.state = "loaded";
+      for (const cb of entry.listeners) cb();
+      entry.listeners.clear();
+    });
+    img.addEventListener("error", () => {
+      entry.state = "error";
+      for (const cb of entry.listeners) cb();
+      entry.listeners.clear();
+    });
+    img.src = `${LOGO_BASE}${model.file}`;
+    img.decode?.().catch(() => {});
+    MODEL_IMAGES.set(model.file, entry);
+  }
+  if (entry.state === "loading" && onReady) {
+    entry.listeners.add(onReady);
+  }
+  return entry;
+}
+
 function createSlot(index) {
   const btn = document.createElement("button");
   btn.type = "button";
@@ -136,23 +239,9 @@ function createSlot(index) {
   btn.style.pointerEvents = "none";
   btn.tabIndex = -1;
 
-  const img = document.createElement("img");
-  img.className = "orbit-node__icon";
-  img.alt = "";
-  img.width = 28;
-  img.height = 28;
-  img.decoding = "async";
-
-  const fallback = document.createElement("span");
-  fallback.className = "orbit-node__fallback";
-  fallback.setAttribute("aria-hidden", "true");
-
-  btn.append(img, fallback);
   return {
     index,
     btn,
-    img,
-    fallback,
     k: null,
     modelIndex: -1,
     angle: 0,
@@ -160,11 +249,17 @@ function createSlot(index) {
     x: 0,
     y: 0,
     scale: BASE_NODE_SCALE,
+    opacity: 0,
     lastX: NaN,
     lastY: NaN,
     lastScale: NaN,
-    lastOpacity: NaN,
     activeBlend: 0,
+    litTarget: 0,
+    litFrom: 0,
+    litElapsed: ICON_TRANSITION_SEC,
+    litValue: 0,
+    hovered: false,
+    focused: false,
     wasVisible: false,
     wasInteractive: false,
     wasActive: false
@@ -179,6 +274,8 @@ export function mount(stage) {
   const ringsCtx = ringsCanvas ? ringsCanvas.getContext("2d") : null;
   const footer = stage.querySelector(".orbit-footer");
   const brandBox = stage.querySelector(".orbit-brand");
+  const brandLine = brandBox ? brandBox.closest(".orbit-line") : null;
+  const brandFlanks = brandLine ? Array.from(brandLine.querySelectorAll(":scope > .orbit-muted")) : [];
   const brandSlots = brandBox ? Array.from(brandBox.querySelectorAll(".orbit-brand__slot")) : [];
   if (!rig || !track || !brandBox || brandSlots.length < 2) return;
 
@@ -201,17 +298,46 @@ export function mount(stage) {
     });
   }
 
-  const fx = cloudHost ? mountScreen2Cloud(cloudHost, { externalTick: true }) : null;
+  const fx = cloudHost
+    ? mountScreen2Cloud(cloudHost, { externalTick: true, baseSize: CLOUD_LAYOUT_SIZE })
+    : null;
   const knockoutStamp = createKnockoutStamp();
 
-  for (const model of MODELS) {
-    const pre = new Image();
-    pre.src = `${LOGO_BASE}${model.file}`;
-    pre.decode?.().catch(() => {});
+  let destroyed = false;
+  const modelEntries = new Array(MODELS.length);
+  const rebakeSingleModel = (modelIdx) => {
+    if (destroyed || !spriteAtlasCache.px) return;
+    const entry = modelEntries[modelIdx];
+    const name = MODELS[modelIdx].name;
+    spriteAtlasCache.idle[modelIdx] = bakeModelSprite(entry, spriteAtlasCache.px, 0.75, 0.78, name);
+    spriteAtlasCache.active[modelIdx] = bakeModelSprite(entry, spriteAtlasCache.px, 0.15, 0.98, name);
+    if (reducedMotion.matches) paint(0);
+  };
+
+  for (let i = 0; i < MODELS.length; i++) {
+    const idx = i;
+    modelEntries[i] = getModelEntry(MODELS[i], () => rebakeSingleModel(idx));
   }
 
+  const ensureIconSprites = (px) => {
+    const targetPx = Math.max(24, px);
+    if (spriteAtlasCache.px === targetPx && spriteAtlasCache.idle.length === MODELS.length) return;
+    spriteAtlasCache.px = targetPx;
+    spriteAtlasCache.idle = new Array(MODELS.length);
+    spriteAtlasCache.active = new Array(MODELS.length);
+    for (let i = 0; i < MODELS.length; i++) {
+      const name = MODELS[i].name;
+      spriteAtlasCache.idle[i] = bakeModelSprite(modelEntries[i], targetPx, 0.75, 0.78, name);
+      spriteAtlasCache.active[i] = bakeModelSprite(modelEntries[i], targetPx, 0.15, 0.98, name);
+    }
+  };
+
   let audioCtx = null;
+  let lastAudioAt = -Infinity;
   const playTick = () => {
+    const now = performance.now();
+    if (now - lastAudioAt < AUDIO_COOLDOWN_MS) return;
+    lastAudioAt = now;
     try {
       if (!audioCtx) {
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -226,6 +352,10 @@ export function mount(stage) {
       gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.045);
       osc.connect(gain);
       gain.connect(audioCtx.destination);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
       osc.start();
       osc.stop(audioCtx.currentTime + 0.045);
     } catch {
@@ -234,9 +364,11 @@ export function mount(stage) {
   };
 
   let widths = [];
+  let maxBrandWidth = 0;
+  let lastBrandFontSize = "";
+  let useGpuGlide = false;
   let frontSlot = 0;
   let shownModelIndex = 0;
-  let destroyed = false;
 
   for (const slotEl of brandSlots) {
     slotEl.addEventListener(
@@ -249,30 +381,70 @@ export function mount(stage) {
   }
 
   const applyBrandWidth = (modelIdx) => {
-    if (widths[modelIdx] > 0) {
-      brandBox.style.width = `${widths[modelIdx]}px`;
+    const targetW = widths[modelIdx];
+    if (!(targetW > 0)) return;
+    if (useGpuGlide && maxBrandWidth > 0 && brandFlanks.length >= 2) {
+      const delta = Math.max(0, maxBrandWidth - targetW);
+      const half = delta * 0.5;
+      brandBox.style.width = `${maxBrandWidth}px`;
+      brandBox.style.transform = `translate3d(${half.toFixed(2)}px, 0, 0)`;
+      brandBox.style.clipPath = `inset(0 ${delta}px 0 0)`;
+      brandFlanks[0].style.transform = `translate3d(${half.toFixed(2)}px, 0, 0)`;
+      brandFlanks[1].style.transform = `translate3d(${(-half).toFixed(2)}px, 0, 0)`;
+      return;
     }
+    brandBox.style.transform = "";
+    brandBox.style.clipPath = "";
+    if (brandFlanks.length >= 2) {
+      brandFlanks[0].style.transform = "";
+      brandFlanks[1].style.transform = "";
+    }
+    brandBox.style.width = `${targetW}px`;
   };
 
   const measureBrandWidths = () => {
     if (destroyed) return;
-    const probe = document.createElement("span");
-    probe.className = "orbit-brand__slot";
-    probe.style.position = "absolute";
-    probe.style.visibility = "hidden";
-    probe.style.pointerEvents = "none";
-    brandBox.append(probe);
+    const nextGpuGlide = rigW > MOBILE_BP && brandFlanks.length >= 2;
+    const glideChanged = nextGpuGlide !== useGpuGlide;
+    useGpuGlide = nextGpuGlide;
+    brandBox.classList.toggle("is-gpu-glide", useGpuGlide);
+    brandLine?.classList.toggle("is-gpu-glide", useGpuGlide);
 
-    widths = MODELS.map((model) => {
-      probe.textContent = model.name;
-      return Math.ceil(probe.getBoundingClientRect().width) + WIDTH_BUFFER_PX;
-    });
+    const fontSize = getComputedStyle(brandBox).fontSize;
+    if (widths.length !== MODELS.length || fontSize !== lastBrandFontSize) {
+      lastBrandFontSize = fontSize;
+      const frag = document.createDocumentFragment();
+      const probes = new Array(MODELS.length);
+      for (let i = 0; i < MODELS.length; i++) {
+        const probe = document.createElement("span");
+        probe.className = "orbit-brand__slot";
+        probe.style.position = "absolute";
+        probe.style.visibility = "hidden";
+        probe.style.pointerEvents = "none";
+        probe.textContent = MODELS[i].name;
+        probes[i] = probe;
+        frag.append(probe);
+      }
+      brandBox.append(frag);
+      maxBrandWidth = 0;
+      widths = new Array(MODELS.length);
+      for (let i = 0; i < MODELS.length; i++) {
+        const w = Math.ceil(probes[i].getBoundingClientRect().width) + WIDTH_BUFFER_PX;
+        widths[i] = w;
+        if (w > maxBrandWidth) maxBrandWidth = w;
+      }
+      for (let i = 0; i < probes.length; i++) probes[i].remove();
+    } else if (!glideChanged) {
+      return;
+    }
 
-    probe.remove();
     applyBrandWidth(shownModelIndex);
     if (!brandBox.classList.contains("is-ready")) {
       requestAnimationFrame(() => {
-        if (!destroyed) brandBox.classList.add("is-ready");
+        if (!destroyed) {
+          brandBox.classList.add("is-ready");
+          brandLine?.classList.add("is-ready");
+        }
       });
     }
   };
@@ -321,10 +493,10 @@ export function mount(stage) {
   };
 
   const slots = [];
+  const visibleSlots = [];
   const fragment = document.createDocumentFragment();
   for (let i = 0; i < SLOT_COUNT; i++) {
     const slot = createSlot(i);
-    slot.img.addEventListener("error", () => slot.btn.classList.add("is-fallback"), { signal });
     slots.push(slot);
     fragment.append(slot.btn);
   }
@@ -335,11 +507,7 @@ export function mount(stage) {
     const modelIdx = modIndex(k, MODELS.length);
     if (slot.modelIndex === modelIdx) return;
     slot.modelIndex = modelIdx;
-    const model = MODELS[modelIdx];
-    slot.btn.classList.remove("is-fallback");
-    slot.btn.setAttribute("aria-label", `Highlight ${model.name}`);
-    slot.fallback.textContent = initialsOf(model.name);
-    slot.img.src = `${LOGO_BASE}${model.file}`;
+    slot.btn.setAttribute("aria-label", `Highlight ${MODELS[modelIdx].name}`);
   };
 
   const spokes = SPOKE_ANGLES_RAD.map((ang) => ({
@@ -368,8 +536,12 @@ export function mount(stage) {
   let orbitCy = 780;
   let orbOffsetY = -430;
   let orbMaskR = 240;
-  let orbFadeGrad = null;
+  let spokeOrbGrad = null;
   let bottomFadeGrad = null;
+  let outerVisRad = Math.PI;
+  let echoVisRad = Math.PI;
+  let ringsClearTop = 0;
+  let bottomFadeHalfW = 0;
   let fullVisRad = 56 * DEG_TO_RAD;
   let hideVisRad = 84 * DEG_TO_RAD;
   let slotStepRad = TAU / SLOT_COUNT;
@@ -404,10 +576,12 @@ export function mount(stage) {
 
   let raf = 0;
   let lastNow = 0;
-  let smoothDt = 1 / 60;
+  let vsyncPeriod = 1 / 60;
+  let frameParity = 0;
   let bgAccum = 0;
   let cloudAccum = 0;
-  let lastFrameCost = 0;
+  let geomRaf = 0;
+  let hasSyncedGeometry = false;
   let visible = !document.hidden;
   let intersecting = true;
 
@@ -441,8 +615,8 @@ export function mount(stage) {
       let targetBow = 0;
       let targetGlow = 0;
 
-      for (let j = 0; j < slots.length; j++) {
-        const slot = slots[j];
+      for (let j = 0; j < visibleSlots.length; j++) {
+        const slot = visibleSlots[j];
         if (slot.vis < 0.08) continue;
         const dTheta = slot.angle - sp.anchorAngle;
         const absD = Math.abs(dTheta);
@@ -477,10 +651,16 @@ export function mount(stage) {
         sp.bowVel = 0;
         sp.glow = targetGlow * 0.45;
       } else if (dt > 0) {
-        const acc = (targetBow - sp.bow) * SPOKE_SPRING_K - sp.bowVel * SPOKE_SPRING_DAMP;
-        sp.bowVel += acc * dt;
-        sp.bow += sp.bowVel * dt;
+        if (Math.abs(targetBow - sp.bow) < SPOKE_REST_EPS && Math.abs(sp.bowVel) < SPOKE_REST_EPS) {
+          sp.bow = targetBow;
+          sp.bowVel = 0;
+        } else {
+          const acc = (targetBow - sp.bow) * SPOKE_SPRING_K - sp.bowVel * SPOKE_SPRING_DAMP;
+          sp.bowVel += acc * dt;
+          sp.bow += sp.bowVel * dt;
+        }
         sp.glow += (targetGlow - sp.glow) * glowStep;
+        if (sp.glow < 0.0005 && targetGlow === 0) sp.glow = 0;
       }
 
       sp.qx = sp.x2 * 0.5 + sp.nx * sp.bow;
@@ -531,30 +711,73 @@ export function mount(stage) {
     }
   };
 
+  const strokeVisibleGlint = (startRad, spanRad, lineWidth, alpha) => {
+    const relStart = ((startRad + HALF_PI + Math.PI) % TAU + TAU) % TAU - Math.PI;
+    const visMin = -outerVisRad;
+    const visMax = outerVisRad;
+    const segStart = relStart;
+    const segEnd = relStart + spanRad;
+    let drawMin = Math.max(segStart, visMin);
+    let drawMax = Math.min(segEnd, visMax);
+    if (drawMax <= drawMin && segEnd > Math.PI) {
+      drawMin = Math.max(segStart - TAU, visMin);
+      drawMax = Math.min(segEnd - TAU, visMax);
+    }
+    if (drawMax <= drawMin) return;
+    ringsCtx.lineWidth = lineWidth;
+    ringsCtx.globalAlpha = alpha;
+    ringsCtx.beginPath();
+    ringsCtx.arc(0, 0, orbitR, drawMin - HALF_PI, drawMax - HALF_PI);
+    ringsCtx.stroke();
+  };
+
   const drawRings = (staticMode) => {
     if (!ringsCtx || !rigW || !rigH) return;
     const cx = rigW * 0.5;
     ringsCtx.setTransform(ringsDpr, 0, 0, ringsDpr, 0, 0);
-    ringsCtx.clearRect(0, 0, rigW, rigH);
+    ringsCtx.clearRect(0, ringsClearTop, rigW, rigH - ringsClearTop);
     ringsCtx.save();
     ringsCtx.translate(cx, orbitCy);
 
+    // 1. Spokes, conduit & pulse masked directly by radial gradient strokeStyle (no orb destination-out flush).
     ringsCtx.lineWidth = 1;
     ringsCtx.lineCap = "butt";
+    ringsCtx.strokeStyle = spokeOrbGrad || "#ffffff";
+    let hasIdleSpokes = false;
+    ringsCtx.beginPath();
     for (let i = 0; i < spokes.length; i++) {
       const sp = spokes[i];
-      const alpha = SPOKE_BASE_ALPHA + sp.glow * SPOKE_GLOW_ALPHA;
-      ringsCtx.strokeStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
+      if (sp.glow >= SPOKE_IDLE_GLOW_EPS) continue;
+      hasIdleSpokes = true;
+      ringsCtx.moveTo(0, orbOffsetY);
+      if (Math.abs(sp.bow) < SPOKE_STRAIGHT_EPS) {
+        ringsCtx.lineTo(sp.x2, sp.y2);
+      } else {
+        ringsCtx.quadraticCurveTo(sp.qx, sp.qy, sp.x2, sp.y2);
+      }
+    }
+    if (hasIdleSpokes) {
+      ringsCtx.globalAlpha = SPOKE_BASE_ALPHA;
+      ringsCtx.stroke();
+    }
+    for (let i = 0; i < spokes.length; i++) {
+      const sp = spokes[i];
+      if (sp.glow < SPOKE_IDLE_GLOW_EPS) continue;
+      ringsCtx.globalAlpha = SPOKE_BASE_ALPHA + sp.glow * SPOKE_GLOW_ALPHA;
       ringsCtx.beginPath();
       ringsCtx.moveTo(0, orbOffsetY);
-      ringsCtx.quadraticCurveTo(sp.qx, sp.qy, sp.x2, sp.y2);
+      if (Math.abs(sp.bow) < SPOKE_STRAIGHT_EPS) {
+        ringsCtx.lineTo(sp.x2, sp.y2);
+      } else {
+        ringsCtx.quadraticCurveTo(sp.qx, sp.qy, sp.x2, sp.y2);
+      }
       ringsCtx.stroke();
     }
 
     if (conduitStrength > 0.01) {
       ringsCtx.lineWidth = 1.1;
       ringsCtx.lineCap = "round";
-      ringsCtx.strokeStyle = `rgba(255,255,255,${(CONDUIT_ALPHA * conduitStrength).toFixed(3)})`;
+      ringsCtx.globalAlpha = CONDUIT_ALPHA * conduitStrength;
       ringsCtx.beginPath();
       ringsCtx.moveTo(conduitEx, conduitEy);
       ringsCtx.quadraticCurveTo(conduitQx, conduitQy, 0, orbOffsetY);
@@ -568,7 +791,7 @@ export function mount(stage) {
         const env = Math.sin(Math.PI * p) * conduitStrength;
 
         ringsCtx.lineWidth = 1.45;
-        ringsCtx.strokeStyle = `rgba(255,255,255,${(PULSE_TAIL_ALPHA * env).toFixed(3)})`;
+        ringsCtx.globalAlpha = PULSE_TAIL_ALPHA * env;
         ringsCtx.beginPath();
         for (let s = 0; s <= PULSE_TAIL_STEPS; s++) {
           const t = uTail + ((uHead - uTail) * s) / PULSE_TAIL_STEPS;
@@ -578,54 +801,44 @@ export function mount(stage) {
         }
         ringsCtx.stroke();
 
-        ringsCtx.fillStyle = `rgba(255,255,255,${(PULSE_HEAD_ALPHA * env).toFixed(3)})`;
-        ringsCtx.beginPath();
-        ringsCtx.arc(pulsePt.x, pulsePt.y, PULSE_HEAD_R, 0, TAU);
-        ringsCtx.fill();
+        const headDist = Math.hypot(pulsePt.x, pulsePt.y - orbOffsetY);
+        const headOrbAtt = clamp((headDist - orbMaskR * ORB_FADE_INNER) / (orbMaskR * (1 - ORB_FADE_INNER)), 0, 1);
+        if (headOrbAtt > 0.01) {
+          ringsCtx.fillStyle = "#ffffff";
+          ringsCtx.globalAlpha = PULSE_HEAD_ALPHA * env * headOrbAtt;
+          ringsCtx.beginPath();
+          ringsCtx.arc(pulsePt.x, pulsePt.y, PULSE_HEAD_R, 0, TAU);
+          ringsCtx.fill();
+        }
       }
     }
 
-    if (orbFadeGrad) {
-      ringsCtx.globalCompositeOperation = "destination-out";
-      ringsCtx.fillStyle = orbFadeGrad;
-      ringsCtx.fillRect(-orbMaskR, orbOffsetY - orbMaskR, orbMaskR * 2, orbMaskR * 2);
-      ringsCtx.globalCompositeOperation = "source-over";
-    }
-
+    ringsCtx.strokeStyle = "#ffffff";
     if (rigW > MOBILE_BP) {
       ringsCtx.lineWidth = 1;
-      ringsCtx.strokeStyle = `rgba(255,255,255,${ECHO_RING_ALPHA})`;
+      ringsCtx.globalAlpha = ECHO_RING_ALPHA;
       ringsCtx.beginPath();
-      ringsCtx.arc(0, 0, orbitR * ECHO_RING_RATIO, 0, TAU);
+      ringsCtx.arc(0, 0, orbitR * ECHO_RING_RATIO, -HALF_PI - echoVisRad, -HALF_PI + echoVisRad);
       ringsCtx.stroke();
     }
 
     ringsCtx.lineWidth = 1;
-    ringsCtx.strokeStyle = `rgba(255,255,255,${OUTER_RING_ALPHA})`;
+    ringsCtx.globalAlpha = OUTER_RING_ALPHA;
     ringsCtx.beginPath();
-    ringsCtx.arc(0, 0, orbitR, 0, TAU);
+    ringsCtx.arc(0, 0, orbitR, -HALF_PI - outerVisRad, -HALF_PI + outerVisRad);
     ringsCtx.stroke();
 
     ringsCtx.lineCap = "round";
     for (let k = 0; k < 2; k++) {
       const base = outerArcRad + k * Math.PI;
-      ringsCtx.lineWidth = 1.5;
-      ringsCtx.strokeStyle = `rgba(255,255,255,${GLINT_TAIL_ALPHA})`;
-      ringsCtx.beginPath();
-      ringsCtx.arc(0, 0, orbitR, base, base + GLINT_TAIL_SPAN_RAD);
-      ringsCtx.stroke();
-
-      ringsCtx.lineWidth = 1.75;
-      ringsCtx.strokeStyle = `rgba(255,255,255,${GLINT_HEAD_ALPHA})`;
-      ringsCtx.beginPath();
-      ringsCtx.arc(0, 0, orbitR, base + GLINT_HEAD_OFFSET_RAD, base + GLINT_HEAD_OFFSET_RAD + GLINT_HEAD_SPAN_RAD);
-      ringsCtx.stroke();
+      strokeVisibleGlint(base, GLINT_TAIL_SPAN_RAD, 1.5, GLINT_TAIL_ALPHA);
+      strokeVisibleGlint(base + GLINT_HEAD_OFFSET_RAD, GLINT_HEAD_SPAN_RAD, 1.75, GLINT_HEAD_ALPHA);
     }
 
+    // 2. Single destination-out batch: node knockouts + narrow bottom-corner fades.
     ringsCtx.globalCompositeOperation = "destination-out";
-    for (let i = 0; i < SLOT_COUNT; i++) {
-      const slot = slots[i];
-      if (!slot.wasVisible) continue;
+    for (let i = 0; i < visibleSlots.length; i++) {
+      const slot = visibleSlots[i];
       const d = cachedNodeSize * KNOCKOUT_SCALE * slot.scale;
       ringsCtx.globalAlpha = clamp(slot.vis * MASK_VIS_GAIN, 0, 1);
       ringsCtx.drawImage(knockoutStamp, slot.x - d * 0.5, slot.y - d * 0.5, d, d);
@@ -634,10 +847,56 @@ export function mount(stage) {
 
     if (bottomFadeGrad) {
       const fadeTop = rigH * BOTTOM_FADE_START - orbitCy;
+      const fadeH = rigH * (1 - BOTTOM_FADE_START) + 2;
       ringsCtx.fillStyle = bottomFadeGrad;
-      ringsCtx.fillRect(-cx, fadeTop, rigW, rigH * (1 - BOTTOM_FADE_START) + 2);
+      if (bottomFadeHalfW > 0 && bottomFadeHalfW * 2 < rigW) {
+        ringsCtx.fillRect(-cx, fadeTop, bottomFadeHalfW, fadeH);
+        ringsCtx.fillRect(cx - bottomFadeHalfW, fadeTop, bottomFadeHalfW, fadeH);
+      } else {
+        ringsCtx.fillRect(-cx, fadeTop, rigW, fadeH);
+      }
     }
 
+    // 3. Blit pre-baked dual-state model icons directly onto ringsCanvas (frame-locked to knockouts).
+    ringsCtx.globalCompositeOperation = "source-over";
+    if (spriteAtlasCache.idle.length === MODELS.length) {
+      for (let i = 0; i < visibleSlots.length; i++) {
+        const slot = visibleSlots[i];
+        const mIdx = slot.modelIndex;
+        if (mIdx < 0) continue;
+        const isFallback = modelEntries[mIdx]?.state === "error";
+        const t = slot.litValue;
+        const baseAlpha = isFallback
+          ? FALLBACK_IDLE_ALPHA + (FALLBACK_ACTIVE_ALPHA - FALLBACK_IDLE_ALPHA) * t
+          : ICON_IDLE_ALPHA + (ICON_ACTIVE_ALPHA - ICON_IDLE_ALPHA) * t;
+        const totalAlpha = slot.opacity * baseAlpha;
+        if (totalAlpha < 0.002) continue;
+
+        const sz = cachedNodeSize * slot.scale;
+        const halfSz = sz * 0.5;
+        const drawX = slot.x - halfSz;
+        const drawY = slot.y - halfSz;
+        const idleImg = spriteAtlasCache.idle[mIdx];
+        const activeImg = spriteAtlasCache.active[mIdx];
+
+        if (t <= 0.002) {
+          ringsCtx.globalAlpha = totalAlpha;
+          ringsCtx.drawImage(idleImg, drawX, drawY, sz, sz);
+        } else if (t >= 0.998) {
+          ringsCtx.globalAlpha = totalAlpha;
+          ringsCtx.drawImage(activeImg, drawX, drawY, sz, sz);
+        } else {
+          const aTop = totalAlpha * t;
+          const aBot = clamp((totalAlpha - aTop) / Math.max(1e-4, 1 - aTop), 0, 1);
+          ringsCtx.globalAlpha = aBot;
+          ringsCtx.drawImage(idleImg, drawX, drawY, sz, sz);
+          ringsCtx.globalAlpha = aTop;
+          ringsCtx.drawImage(activeImg, drawX, drawY, sz, sz);
+        }
+      }
+    }
+
+    ringsCtx.globalAlpha = 1;
     ringsCtx.restore();
   };
 
@@ -666,6 +925,7 @@ export function mount(stage) {
     const activeStep = dt > 0 ? 1 - Math.exp(-ACTIVE_BLEND_DAMP * dt) : 1;
     let activeModelIdx = modIndex(activeK, MODELS.length);
     let activeSlot = null;
+    visibleSlots.length = 0;
 
     for (let i = 0; i < SLOT_COUNT; i++) {
       const slot = slots[i];
@@ -690,23 +950,27 @@ export function mount(stage) {
       const isVisible = vis > 0.005;
       if (!isVisible) {
         if (slot.wasVisible) {
-          slot.btn.style.visibility = "hidden";
-          slot.btn.classList.remove("is-visible", "is-active");
-          slot.btn.style.pointerEvents = "none";
-          slot.btn.tabIndex = -1;
           slot.wasVisible = false;
-          slot.wasInteractive = false;
           slot.wasActive = false;
+          slot.hovered = false;
+          slot.focused = false;
           slot.activeBlend = 0;
+          slot.litTarget = 0;
+          slot.litFrom = 0;
+          slot.litElapsed = ICON_TRANSITION_SEC;
+          slot.litValue = 0;
+          if (slot.wasInteractive) {
+            slot.wasInteractive = false;
+            slot.btn.style.visibility = "hidden";
+            slot.btn.style.pointerEvents = "none";
+            slot.btn.tabIndex = -1;
+          }
         }
         continue;
       }
 
-      if (!slot.wasVisible) {
-        slot.btn.style.visibility = "visible";
-        slot.btn.classList.add("is-visible");
-        slot.wasVisible = true;
-      }
+      slot.wasVisible = true;
+      visibleSlots.push(slot);
 
       const isActive = k === activeK && vis >= INTERACT_VIS_MIN;
       if (isActive) {
@@ -718,6 +982,27 @@ export function mount(stage) {
       slot.activeBlend = staticMode || dt <= 0
         ? targetBlend
         : slot.activeBlend + (targetBlend - slot.activeBlend) * activeStep;
+
+      const wantLit = isActive || slot.hovered || slot.focused ? 1 : 0;
+      if (staticMode || dt <= 0) {
+        slot.litTarget = wantLit;
+        slot.litFrom = wantLit;
+        slot.litElapsed = ICON_TRANSITION_SEC;
+        slot.litValue = wantLit;
+      } else {
+        if (wantLit !== slot.litTarget) {
+          slot.litFrom = slot.litValue;
+          slot.litTarget = wantLit;
+          slot.litElapsed = 0;
+        }
+        if (slot.litElapsed < ICON_TRANSITION_SEC) {
+          slot.litElapsed = Math.min(ICON_TRANSITION_SEC, slot.litElapsed + dt);
+          const eased = evalCssEase(slot.litElapsed / ICON_TRANSITION_SEC);
+          slot.litValue = slot.litFrom + (slot.litTarget - slot.litFrom) * eased;
+        } else {
+          slot.litValue = slot.litTarget;
+        }
+      }
 
       const focusCos = absA < hideVisRad ? Math.cos((absA / hideVisRad) * HALF_PI) : 0;
       const depthCurve = Math.pow(Math.max(0, focusCos), DEPTH_CURVE_EXP);
@@ -731,31 +1016,28 @@ export function mount(stage) {
       slot.x = x;
       slot.y = y;
       slot.scale = scale;
+      slot.opacity = finalOpacity;
+      slot.wasActive = isActive;
 
+      const interactive = vis >= INTERACT_VIS_MIN;
+      if (interactive !== slot.wasInteractive) {
+        slot.wasInteractive = interactive;
+        slot.btn.style.visibility = interactive ? "visible" : "hidden";
+        slot.btn.style.pointerEvents = interactive ? "auto" : "none";
+        slot.btn.tabIndex = interactive ? 0 : -1;
+      }
       if (
-        !(Math.abs(x - slot.lastX) < NODE_POS_EPS) ||
-        !(Math.abs(y - slot.lastY) < NODE_POS_EPS) ||
-        !(Math.abs(scale - slot.lastScale) < NODE_SCALE_EPS)
+        interactive &&
+        (
+          !(Math.abs(x - slot.lastX) < NODE_POS_EPS) ||
+          !(Math.abs(y - slot.lastY) < NODE_POS_EPS) ||
+          !(Math.abs(scale - slot.lastScale) < NODE_SCALE_EPS)
+        )
       ) {
         slot.lastX = x;
         slot.lastY = y;
         slot.lastScale = scale;
         slot.btn.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(3)})`;
-      }
-      if (!(Math.abs(finalOpacity - slot.lastOpacity) < NODE_OPACITY_EPS)) {
-        slot.lastOpacity = finalOpacity;
-        slot.btn.style.opacity = finalOpacity.toFixed(3);
-      }
-
-      const interactive = vis >= INTERACT_VIS_MIN;
-      if (interactive !== slot.wasInteractive) {
-        slot.wasInteractive = interactive;
-        slot.btn.style.pointerEvents = interactive ? "auto" : "none";
-        slot.btn.tabIndex = interactive ? 0 : -1;
-      }
-      if (isActive !== slot.wasActive) {
-        slot.wasActive = isActive;
-        slot.btn.classList.toggle("is-active", isActive);
       }
     }
 
@@ -775,52 +1057,63 @@ export function mount(stage) {
     }
   };
 
+  const snapVsyncDt = (rawDt) => {
+    if (rawDt >= VSYNC_MIN_PERIOD && rawDt <= VSYNC_MAX_PERIOD) {
+      vsyncPeriod += (rawDt - vsyncPeriod) * 0.1;
+    }
+    for (let mult = 1; mult <= 3; mult++) {
+      const target = vsyncPeriod * mult;
+      if (Math.abs(rawDt - target) <= VSYNC_SNAP_TOL) {
+        return Math.min(MAX_DT, target);
+      }
+    }
+    return Math.min(MAX_DT, rawDt);
+  };
+
   const tick = (now) => {
     if (destroyed || !visible || !intersecting || reducedMotion.matches) {
       raf = 0;
       return;
     }
-    const rawDt = lastNow ? Math.min(MAX_DT, (now - lastNow) / 1000) : 1 / 60;
+    const rawDt = lastNow ? (now - lastNow) / 1000 : vsyncPeriod;
     lastNow = now;
-    smoothDt += (rawDt - smoothDt) * DT_SMOOTH;
+    const stepDt = rawDt > MAX_DT ? MAX_DT : snapVsyncDt(rawDt);
+    frameParity ^= 1;
 
-    const t0 = performance.now();
-    paint(smoothDt);
-
-    let bgStepped = false;
-    if (bg) {
-      bgAccum += rawDt;
-      if (bg.hasActiveStreaks() || bgAccum >= BG_IDLE_INTERVAL) {
-        bg.step(bgAccum, false);
-        bgAccum = 0;
-        bgStepped = true;
-      }
-    }
+    paint(stepDt);
 
     if (fx) {
-      cloudAccum += rawDt;
-      // Stagger center orb onto alternating frames when sky background just updated.
-      const due = cloudAccum >= CLOUD_TICK_INTERVAL && (!bgStepped || cloudAccum >= CLOUD_TICK_INTERVAL * 1.5);
-      if (due) {
-        if (lastFrameCost < CLOUD_BUDGET_MS) {
-          fx.step(cloudAccum);
-          cloudAccum = 0;
-        } else {
-          cloudAccum = Math.min(cloudAccum, MAX_DT);
-        }
+      cloudAccum += stepDt;
+      if (cloudAccum >= CLOUD_TICK_INTERVAL && (frameParity === 0 || cloudAccum >= CLOUD_TICK_INTERVAL * 1.5)) {
+        fx.step(Math.min(MAX_DT, cloudAccum));
+        cloudAccum %= CLOUD_TICK_INTERVAL;
       }
     }
 
-    lastFrameCost = performance.now() - t0;
+    if (bg) {
+      bgAccum += stepDt;
+      const hasStreaks = bg.hasActiveStreaks();
+      const hasPulsar = !hasStreaks && bg.hasActivePulsar();
+      const due = hasStreaks
+        ? true
+        : hasPulsar
+          ? bgAccum >= BG_PULSAR_INTERVAL
+          : bgAccum >= BG_IDLE_INTERVAL && (frameParity === 1 || bgAccum >= BG_IDLE_INTERVAL * 1.5);
+      if (due) {
+        bg.step(Math.min(MAX_DT, bgAccum), false);
+        bgAccum = 0;
+      }
+    }
+
     raf = requestAnimationFrame(tick);
   };
 
   const startLoop = () => {
     if (raf || destroyed || !visible || !intersecting || reducedMotion.matches) return;
     lastNow = 0;
+    frameParity = 0;
     bgAccum = 0;
     cloudAccum = 0;
-    lastFrameCost = 0;
     raf = requestAnimationFrame(tick);
   };
 
@@ -847,6 +1140,8 @@ export function mount(stage) {
       "pointerenter",
       (e) => {
         if (e.pointerType === "touch" || slot.vis < INTERACT_VIS_MIN) return;
+        slot.hovered = true;
+        if (reducedMotion.matches) paint(0);
         clearTimeout(hoverTimer);
         hoverTimer = setTimeout(() => {
           if (slot.vis >= INTERACT_VIS_MIN) {
@@ -862,6 +1157,7 @@ export function mount(stage) {
       "pointerleave",
       (e) => {
         if (e.pointerType === "touch") return;
+        slot.hovered = false;
         clearHover();
         if (reducedMotion.matches) paint(0);
       },
@@ -872,6 +1168,7 @@ export function mount(stage) {
       "focus",
       () => {
         if (!slot.btn.matches(":focus-visible") || slot.vis < INTERACT_VIS_MIN) return;
+        slot.focused = true;
         hoveredK = slot.k;
         if (reducedMotion.matches) paint(0);
       },
@@ -881,6 +1178,7 @@ export function mount(stage) {
     slot.btn.addEventListener(
       "blur",
       () => {
+        slot.focused = false;
         clearHover();
         if (reducedMotion.matches) paint(0);
       },
@@ -944,11 +1242,33 @@ export function mount(stage) {
 
     rig.style.setProperty("--orbit-cy", `${orbitCy.toFixed(2)}px`);
     rig.style.setProperty("--orbit-cloud-cy", `${cloudCy}px`);
-    rig.style.setProperty("--orbit-cloud-scale", (cloudSize / CLOUD_LAYOUT_SIZE).toFixed(4));
+    rig.style.setProperty("--orbit-cloud-size", `${Math.round(cloudSize)}px`);
 
     if (bg && frame) {
-      bg.setOrbZone(frame.clientWidth * 0.5, stage.offsetTop + cloudCy - stage.scrollTop, cloudSize * 0.52);
+      bg.setOrbZone(
+        frame.clientWidth * 0.5,
+        stage.offsetTop + cloudCy - stage.scrollTop,
+        cloudSize * 0.52,
+        hasSyncedGeometry
+      );
     }
+
+    const cx = w * 0.5;
+    const computeArcSpan = (radius) => {
+      const byBottom = Math.acos(clamp((orbitCy - h - 6) / radius, -1, 1));
+      if (orbitCy >= h && cx + 6 < radius) {
+        return Math.min(byBottom, Math.asin((cx + 6) / radius));
+      }
+      return byBottom;
+    };
+    outerVisRad = computeArcSpan(orbitR);
+    echoVisRad = computeArcSpan(orbitR * ECHO_RING_RATIO);
+    ringsClearTop = Math.max(0, Math.floor(orbitCy - orbitR * ECHO_RING_RATIO - cachedNodeSize - 4));
+
+    const fadeY = h * BOTTOM_FADE_START - orbitCy;
+    const minChordX = orbitR > Math.abs(fadeY) ? Math.sqrt(orbitR * orbitR - fadeY * fadeY) : 0;
+    const padX = cachedNodeSize * KNOCKOUT_SCALE * 0.6 + 8;
+    bottomFadeHalfW = minChordX > padX ? Math.max(0, Math.ceil(cx - (minChordX - padX))) : 0;
 
     if (ringsCanvas && ringsCtx) {
       ringsDpr = Math.min(window.devicePixelRatio || 1, DPR_CAP);
@@ -959,10 +1279,10 @@ export function mount(stage) {
         ringsCanvas.height = ch;
       }
 
-      orbFadeGrad = ringsCtx.createRadialGradient(0, orbOffsetY, 0, 0, orbOffsetY, orbMaskR);
-      orbFadeGrad.addColorStop(0, "rgba(0,0,0,1)");
-      orbFadeGrad.addColorStop(0.56, "rgba(0,0,0,1)");
-      orbFadeGrad.addColorStop(1, "rgba(0,0,0,0)");
+      spokeOrbGrad = ringsCtx.createRadialGradient(0, orbOffsetY, 0, 0, orbOffsetY, orbMaskR);
+      spokeOrbGrad.addColorStop(0, "rgba(255,255,255,0)");
+      spokeOrbGrad.addColorStop(ORB_FADE_INNER, "rgba(255,255,255,0)");
+      spokeOrbGrad.addColorStop(1, "rgba(255,255,255,1)");
 
       const fadeTop = h * BOTTOM_FADE_START - orbitCy;
       const fadeBot = h - orbitCy;
@@ -970,6 +1290,8 @@ export function mount(stage) {
       bottomFadeGrad.addColorStop(0, "rgba(0,0,0,0)");
       bottomFadeGrad.addColorStop(0.6, `rgba(0,0,0,${BOTTOM_FADE_MID_ALPHA})`);
       bottomFadeGrad.addColorStop(1, "rgba(0,0,0,1)");
+
+      ensureIconSprites(Math.ceil(cachedNodeSize * MAX_NODE_SCALE * ringsDpr));
     }
 
     const r2Diff = orbitR * orbitR - orbOffsetY * orbOffsetY;
@@ -991,11 +1313,20 @@ export function mount(stage) {
       sp.anchorAngle = Math.atan2(x2, -y2);
     }
 
+    hasSyncedGeometry = true;
     measureBrandWidths();
     paint(0);
   };
 
-  const resizeObserver = new ResizeObserver(syncGeometry);
+  const scheduleSyncGeometry = () => {
+    if (geomRaf || destroyed) return;
+    geomRaf = requestAnimationFrame(() => {
+      geomRaf = 0;
+      if (!destroyed) syncGeometry();
+    });
+  };
+
+  const resizeObserver = new ResizeObserver(scheduleSyncGeometry);
   resizeObserver.observe(rig);
 
   const intersectionObserver = new IntersectionObserver((entries) => {
@@ -1029,11 +1360,12 @@ export function mount(stage) {
   );
 
   syncGeometry();
-  document.fonts?.ready.then(syncGeometry);
+  document.fonts?.ready.then(scheduleSyncGeometry);
   startLoop();
 
   return () => {
     destroyed = true;
+    if (geomRaf) cancelAnimationFrame(geomRaf);
     stopLoop();
     clearHover();
     clearTimeout(lockTimer);

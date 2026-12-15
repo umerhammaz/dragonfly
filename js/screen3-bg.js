@@ -123,8 +123,16 @@ const STREAK_PEAK_MIN = 0.42;
 const STREAK_PEAK_MAX = 0.56;
 const STREAK_HEAD_R = 1.05;
 const STREAK_BLOOM_R = 4.4;
+const BLOOM_SPRITE_SIZE = 16;
 const EMBER_LIFE_MIN = 0.24;
 const EMBER_LIFE_MAX = 0.36;
+const ORB_ZONE_EPS = 0.5;
+const STATIC_BAKE_DEBOUNCE_MS = 80;
+const DIRTY_PAD_PX = 3;
+
+let cachedNebulaSprites = null;
+let cachedGrainTile = null;
+let cachedBloomSprite = null;
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -228,6 +236,22 @@ function bakeGrainTile(seed) {
     data[i + 3] = (rnd() * GRAIN_MAX_ALPHA) | 0;
   }
   g.putImageData(img, 0, 0);
+  return c;
+}
+
+function bakeBloomSprite() {
+  const c = document.createElement("canvas");
+  c.width = BLOOM_SPRITE_SIZE;
+  c.height = BLOOM_SPRITE_SIZE;
+  const g = c.getContext("2d");
+  if (!g) return c;
+
+  const half = BLOOM_SPRITE_SIZE * 0.5;
+  const grad = g.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0, "rgba(255,255,255,1)");
+  grad.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, BLOOM_SPRITE_SIZE, BLOOM_SPRITE_SIZE);
   return c;
 }
 
@@ -429,15 +453,25 @@ export function mountScreen3Bg(host) {
   const staticCanvas = document.createElement("canvas");
   staticCanvas.className = "screen3-bg__canvas";
   host.appendChild(staticCanvas);
-  const staticCtx = staticCanvas.getContext("2d");
+  const staticCtx = staticCanvas.getContext("2d", { alpha: false });
 
   const canvas = document.createElement("canvas");
   canvas.className = "screen3-bg__canvas";
   host.appendChild(canvas);
   const ctx = canvas.getContext("2d");
 
-  const sprites = NEBULA_VEILS.map((_, i) => bakeNebulaSprite(BG_SEED + (i + 1) * 97));
-  const grainPattern = staticCtx ? staticCtx.createPattern(bakeGrainTile(BG_SEED ^ 0x77b), "repeat") : null;
+  if (!cachedNebulaSprites) {
+    cachedNebulaSprites = NEBULA_VEILS.map((_, i) => bakeNebulaSprite(BG_SEED + (i + 1) * 97));
+  }
+  if (!cachedGrainTile) {
+    cachedGrainTile = bakeGrainTile(BG_SEED ^ 0x77b);
+  }
+  if (!cachedBloomSprite) {
+    cachedBloomSprite = bakeBloomSprite();
+  }
+  const sprites = cachedNebulaSprites;
+  const bloomSprite = cachedBloomSprite;
+  const grainPattern = staticCtx ? staticCtx.createPattern(cachedGrainTile, "repeat") : null;
   const rnd = mulberry32(BG_SEED ^ 0x993);
 
   const pulsars = [];
@@ -453,6 +487,7 @@ export function mountScreen3Bg(host) {
   const streaks = [];
   const embers = [];
   const queuedStreaks = [];
+  const prevDirtyRects = [];
 
   let width = 0;
   let height = 0;
@@ -460,21 +495,74 @@ export function mountScreen3Bg(host) {
   let isMobile = false;
   let staticStars = [];
   let twinkleStars = [];
+  let bakedTwinkle = [];
   let bottomGrad = null;
 
   let orbX = 0;
   let orbY = 0;
   let orbWellR = 0;
+  let hasOrbZone = false;
+  let staticBaked = false;
+  let bakeTimer = 0;
+  let fullClearNeeded = true;
+  let lastStaticMode = false;
 
   let clock = 0;
   let nextStreakIn = randRange(rnd, STREAK_FIRST_MIN_S, STREAK_FIRST_MAX_S);
   let destroyed = false;
 
+  const rebuildTwinkleCache = () => {
+    bakedTwinkle = [];
+    if (!width || !height) return;
+    const wellX = orbX || width * 0.5;
+    const wellY = orbY || height * 0.52;
+    const wellR = orbWellR || Math.min(width, height) * 0.34;
+    const wellR2 = wellR * wellR;
+    const fadeTop = height * BOTTOM_FADE_START;
+    const fadeSpan = Math.max(1, height - fadeTop);
+
+    for (let i = 0; i < twinkleStars.length; i++) {
+      const st = twinkleStars[i];
+      const x = st.nx * width;
+      const y = st.ny * height;
+      const dx = x - wellX;
+      const dy = y - wellY;
+      const d2 = dx * dx + dy * dy;
+      let wellAtt = 1;
+      if (d2 < wellR2) {
+        const ratio = Math.sqrt(d2) / wellR;
+        wellAtt = 0.22 + 0.78 * ratio * ratio;
+      }
+      if (y > fadeTop) {
+        wellAtt *= Math.max(0, 1 - (y - fadeTop) / fadeSpan);
+      }
+      const effAlpha = st.alpha * wellAtt;
+      if (effAlpha < 0.015) continue;
+      const pad = Math.ceil(Math.max(st.r, st.spike) + 2);
+      bakedTwinkle.push({
+        x,
+        y,
+        r: st.r,
+        effAlpha,
+        twinkleRate: st.twinkleRate,
+        twinklePhase: st.twinklePhase,
+        spike: st.spike,
+        spikeEffAlpha: st.spike > 0 ? ANCHOR_SPIKE_ALPHA * wellAtt : 0,
+        pad
+      });
+    }
+    fullClearNeeded = true;
+  };
+
   const bakeStaticLayer = () => {
     if (!staticCtx || !width || !height) return;
+    clearTimeout(bakeTimer);
+    bakeTimer = 0;
+    staticBaked = true;
 
     staticCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    staticCtx.clearRect(0, 0, width, height);
+    staticCtx.fillStyle = "#000000";
+    staticCtx.fillRect(0, 0, width, height);
 
     // 1. Subtle monochrome galactic band + carved nebula veils
     staticCtx.save();
@@ -620,7 +708,12 @@ export function mountScreen3Bg(host) {
       bottomGrad.addColorStop(1, "rgba(0,0,0,1)");
     }
 
-    bakeStaticLayer();
+    fullClearNeeded = true;
+    prevDirtyRects.length = 0;
+    rebuildTwinkleCache();
+    if (hasOrbZone) {
+      bakeStaticLayer();
+    }
   };
 
   const spawnStreak = (opts = {}) => {
@@ -724,51 +817,46 @@ export function mountScreen3Bg(host) {
     if (!ctx || !width || !height) return;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, width, height);
+    if (fullClearNeeded || staticMode !== lastStaticMode) {
+      ctx.clearRect(0, 0, width, height);
+      fullClearNeeded = false;
+      lastStaticMode = staticMode;
+      prevDirtyRects.length = 0;
+    } else {
+      for (let i = 0; i < bakedTwinkle.length; i++) {
+        const st = bakedTwinkle[i];
+        const span = st.pad * 2;
+        ctx.clearRect(st.x - st.pad, st.y - st.pad, span, span);
+      }
+      for (let i = 0; i < prevDirtyRects.length; i += 4) {
+        ctx.clearRect(prevDirtyRects[i], prevDirtyRects[i + 1], prevDirtyRects[i + 2], prevDirtyRects[i + 3]);
+      }
+      prevDirtyRects.length = 0;
+    }
+
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#ffffff";
 
     // 1. Dynamic twinkling stars only (static stars & nebulae stay on staticCanvas).
-    const wellX = orbX || width * 0.5;
-    const wellY = orbY || height * 0.52;
-    const wellR = orbWellR || Math.min(width, height) * 0.34;
-    const wellR2 = wellR * wellR;
-    const fadeTop = height * BOTTOM_FADE_START;
-    const fadeSpan = Math.max(1, height - fadeTop);
-
-    for (let i = 0; i < twinkleStars.length; i++) {
-      const st = twinkleStars[i];
-      const x = st.nx * width;
-      const y = st.ny * height;
-
-      const dx = x - wellX;
-      const dy = y - wellY;
-      const d2 = dx * dx + dy * dy;
-      let wellAtt = 1;
-      if (d2 < wellR2) {
-        const ratio = Math.sqrt(d2) / wellR;
-        wellAtt = 0.22 + 0.78 * ratio * ratio;
-      }
-      if (y > fadeTop) {
-        wellAtt *= Math.max(0, 1 - (y - fadeTop) / fadeSpan);
-      }
-
+    for (let i = 0; i < bakedTwinkle.length; i++) {
+      const st = bakedTwinkle[i];
       const twinkle = staticMode ? 1 : 0.76 + 0.24 * Math.sin(clock * st.twinkleRate + st.twinklePhase);
-      const alpha = st.alpha * twinkle * wellAtt;
+      const alpha = st.effAlpha * twinkle;
       if (alpha < 0.015) continue;
 
-      ctx.fillStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
+      ctx.globalAlpha = alpha;
       ctx.beginPath();
-      ctx.arc(x, y, st.r, 0, TAU);
+      ctx.arc(st.x, st.y, st.r, 0, TAU);
       ctx.fill();
 
       if (st.spike > 0) {
-        const spAlpha = ANCHOR_SPIKE_ALPHA * twinkle * wellAtt;
-        ctx.strokeStyle = `rgba(255,255,255,${spAlpha.toFixed(3)})`;
+        ctx.globalAlpha = st.spikeEffAlpha * twinkle;
         ctx.lineWidth = 0.6;
         ctx.beginPath();
-        ctx.moveTo(x - st.spike, y);
-        ctx.lineTo(x + st.spike, y);
-        ctx.moveTo(x, y - st.spike);
-        ctx.lineTo(x, y + st.spike);
+        ctx.moveTo(st.x - st.spike, st.y);
+        ctx.lineTo(st.x + st.spike, st.y);
+        ctx.moveTo(st.x, st.y - st.spike);
+        ctx.lineTo(st.x, st.y + st.spike);
         ctx.stroke();
       }
     }
@@ -785,9 +873,13 @@ export function mountScreen3Bg(host) {
         const rad = PULSAR_MIN_R + (PULSAR_MAX_R - PULSAR_MIN_R) * eased;
         const alpha = PULSAR_PEAK_ALPHA * Math.sin(Math.PI * u) * (1 - u * 0.45);
         if (alpha < 0.008) continue;
-        ctx.strokeStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
+        const px0 = p.nx * width;
+        const py0 = p.ny * height;
+        const pad = rad + DIRTY_PAD_PX;
+        prevDirtyRects.push(px0 - pad, py0 - pad, pad * 2, pad * 2);
+        ctx.globalAlpha = alpha;
         ctx.beginPath();
-        ctx.arc(p.nx * width, p.ny * height, rad, 0, TAU);
+        ctx.arc(px0, py0, rad, 0, TAU);
         ctx.stroke();
       }
 
@@ -796,7 +888,9 @@ export function mountScreen3Bg(host) {
         const fade = 1 - em.age / em.life;
         const a = em.alpha * fade * fade;
         if (a < 0.01) continue;
-        ctx.fillStyle = `rgba(255,255,255,${a.toFixed(3)})`;
+        const pad = em.r + DIRTY_PAD_PX;
+        prevDirtyRects.push(em.x - pad, em.y - pad, pad * 2, pad * 2);
+        ctx.globalAlpha = a;
         ctx.beginPath();
         ctx.arc(em.x, em.y, em.r, 0, TAU);
         ctx.fill();
@@ -813,12 +907,19 @@ export function mountScreen3Bg(host) {
         const activeLen = st.tailLen * Math.min(1, p * 3.4) * (0.45 + 0.55 * env);
         const tx = hx - st.ux * activeLen;
         const ty = hy - st.uy * activeLen;
+        const pad = STREAK_BLOOM_R + DIRTY_PAD_PX;
+        const rx0 = Math.min(hx, tx) - pad;
+        const ry0 = Math.min(hy, ty) - pad;
+        const rx1 = Math.max(hx, tx) + pad;
+        const ry1 = Math.max(hy, ty) + pad;
+        prevDirtyRects.push(rx0, ry0, rx1 - rx0, ry1 - ry0);
 
         const grad = ctx.createLinearGradient(hx, hy, tx, ty);
         grad.addColorStop(0, `rgba(255,255,255,${(st.peak * env).toFixed(3)})`);
         grad.addColorStop(0.24, `rgba(232,232,232,${(st.peak * 0.22 * env).toFixed(3)})`);
         grad.addColorStop(1, "rgba(255,255,255,0)");
 
+        ctx.globalAlpha = 1;
         ctx.strokeStyle = grad;
         ctx.lineWidth = 0.8;
         ctx.lineCap = "round";
@@ -827,21 +928,18 @@ export function mountScreen3Bg(host) {
         ctx.lineTo(tx, ty);
         ctx.stroke();
 
-        const bloom = ctx.createRadialGradient(hx, hy, 0, hx, hy, STREAK_BLOOM_R);
-        bloom.addColorStop(0, `rgba(255,255,255,${(st.peak * 0.58 * env).toFixed(3)})`);
-        bloom.addColorStop(1, "rgba(255,255,255,0)");
-        ctx.fillStyle = bloom;
-        ctx.beginPath();
-        ctx.arc(hx, hy, STREAK_BLOOM_R, 0, TAU);
-        ctx.fill();
+        ctx.globalAlpha = st.peak * 0.58 * env;
+        ctx.drawImage(bloomSprite, hx - STREAK_BLOOM_R, hy - STREAK_BLOOM_R, STREAK_BLOOM_R * 2, STREAK_BLOOM_R * 2);
 
-        ctx.fillStyle = `rgba(255,255,255,${Math.min(1, st.peak * 1.18 * env).toFixed(3)})`;
+        ctx.globalAlpha = Math.min(1, st.peak * 1.18 * env);
+        ctx.fillStyle = "#ffffff";
         ctx.beginPath();
         ctx.arc(hx, hy, STREAK_HEAD_R, 0, TAU);
         ctx.fill();
       }
     }
 
+    ctx.globalAlpha = 1;
   };
 
   const ro = new ResizeObserver(syncSize);
@@ -852,15 +950,42 @@ export function mountScreen3Bg(host) {
     hasActiveStreaks() {
       return streaks.length > 0 || embers.length > 0;
     },
-    setOrbZone(x, y, radius) {
+    hasActivePulsar() {
+      for (let i = 0; i < pulsars.length; i++) {
+        const phase = ((clock + pulsars[i].offset) % PULSAR_CYCLE_S) / PULSAR_CYCLE_S;
+        if (phase < PULSAR_ACTIVE_SHARE) return true;
+      }
+      return false;
+    },
+    setOrbZone(x, y, radius, deferBake = false) {
+      const nextR = Math.max(90, radius * ORB_WELL_SCALE);
+      if (
+        hasOrbZone &&
+        staticBaked &&
+        Math.abs(x - orbX) < ORB_ZONE_EPS &&
+        Math.abs(y - orbY) < ORB_ZONE_EPS &&
+        Math.abs(nextR - orbWellR) < ORB_ZONE_EPS
+      ) {
+        return;
+      }
       orbX = x;
       orbY = y;
-      orbWellR = Math.max(90, radius * ORB_WELL_SCALE);
-      bakeStaticLayer();
+      orbWellR = nextR;
+      hasOrbZone = true;
+      rebuildTwinkleCache();
+      if (deferBake && staticBaked) {
+        clearTimeout(bakeTimer);
+        bakeTimer = setTimeout(() => {
+          if (!destroyed) bakeStaticLayer();
+        }, STATIC_BAKE_DEBOUNCE_MS);
+      } else {
+        bakeStaticLayer();
+      }
     },
     step(dt, staticMode) {
       if (destroyed) return;
       if (!width || !height) syncSize();
+      if (!staticBaked) bakeStaticLayer();
 
       if (staticMode) {
         streaks.length = 0;
@@ -875,10 +1000,12 @@ export function mountScreen3Bg(host) {
     },
     destroy() {
       destroyed = true;
+      clearTimeout(bakeTimer);
       ro.disconnect();
       streaks.length = 0;
       embers.length = 0;
       queuedStreaks.length = 0;
+      prevDirtyRects.length = 0;
       staticCanvas.width = 0;
       staticCanvas.remove();
       canvas.width = 0;

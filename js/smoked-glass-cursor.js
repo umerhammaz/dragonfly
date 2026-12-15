@@ -33,6 +33,8 @@
 
   const REST_GAP = 0.2;
   const REST_TURN = 0.012;
+  const AURA_ANGLE_EPS = 0.012;
+  const AURA_DRIFT_EPS = 0.2;
 
   const LAMP_X_SHARE = 0.5;
   const LAMP_Y_SHARE = 0.28;
@@ -492,6 +494,7 @@
   width: var(--variant-w);
   height: var(--variant-h);
   transform-origin: var(--hot-x) var(--hot-y);
+  transform: translate3d(0, 0, 0);
   opacity: var(--glow-power);
   filter:
     drop-shadow(0 0 2.5px rgba(255, 255, 255, 0.62))
@@ -816,13 +819,23 @@
 
   let queuedOptions = null;
 
-  function findScrollableBox(el) {
+  function findScrollableBox(el, cache) {
+    if (!el) return null;
+    if (cache.has(el)) return cache.get(el);
+    const visited = [];
+    let found = null;
     for (let node = el; node && node !== document.documentElement && node !== document.body; node = node.parentElement) {
+      if (cache.has(node)) {
+        found = cache.get(node);
+        break;
+      }
+      visited.push(node);
+      if (!node.firstChild) continue;
       const hasV = node.scrollHeight > node.clientHeight && node.offsetWidth > node.clientWidth;
       const hasH = node.scrollWidth > node.clientWidth && node.offsetHeight > node.clientHeight;
       if (hasV || hasH) {
         const rect = node.getBoundingClientRect();
-        return {
+        found = {
           hasV,
           hasH,
           vMinX: rect.left + node.clientLeft + node.clientWidth,
@@ -830,9 +843,13 @@
           hMinY: rect.top + node.clientTop + node.clientHeight,
           hMaxY: rect.bottom,
         };
+        break;
       }
     }
-    return null;
+    for (let i = 0; i < visited.length; i++) {
+      cache.set(visited[i], found);
+    }
+    return found;
   }
 
   function createSmokedGlassCursor(initialOptions = {}) {
@@ -918,6 +935,7 @@
     let lastTarget = null;
     let lastTopLayer = null;
     let denyTimer = 0;
+    let scrollBoxCache = new WeakMap();
     let activeScrollBox = null;
     let isNativeYield = false;
 
@@ -942,7 +960,8 @@
     let driftPhase = 0;
     let targetDrift = 0;
     let paintedAngle = NaN;
-    let paintedDrift = NaN;
+    let paintedDriftX = NaN;
+    let paintedDriftY = NaN;
 
     let loopId = 0;
     let lastClock = 0;
@@ -1185,7 +1204,7 @@
         }
       }
 
-      activeScrollBox = findScrollableBox(el);
+      activeScrollBox = findScrollableBox(el, scrollBoxCache);
       const resolved = resolveVariant(el);
       isNativeYield = resolved === "__native__";
       const onScrollbar =
@@ -1230,18 +1249,28 @@
       tipEl.style.transform = `translate3d(${mouseX}px, ${mouseY}px, 0)`;
     }
 
-    function paintAura() {
-      if (paintedAngle !== lightAngle) {
-        paintedAngle = lightAngle;
-        shineEl.style.transform = `rotate(${lightAngle.toFixed(3)}rad)`;
+    function paintAura(force) {
+      if (force || Number.isNaN(paintedAngle) || Math.abs(shortTurn(paintedAngle, lightAngle)) >= AURA_ANGLE_EPS) {
+        if (paintedAngle !== lightAngle) {
+          paintedAngle = lightAngle;
+          shineEl.style.transform = `rotate(${lightAngle.toFixed(3)}rad)`;
+        }
       }
 
       const wave = reducedMotion ? 0 : Math.sin(driftPhase);
-      if (paintedDrift !== wave) {
-        paintedDrift = wave;
-        const gx = (wave * DRIFT_SPAN_X).toFixed(2);
-        const gy = (wave * DRIFT_SPAN_Y).toFixed(2);
-        glassDriftEl.style.transform = `translate3d(${gx}px, ${gy}px, 0)`;
+      const gx = wave * DRIFT_SPAN_X;
+      const gy = wave * DRIFT_SPAN_Y;
+      if (
+        force ||
+        Number.isNaN(paintedDriftX) ||
+        Math.abs(gx - paintedDriftX) >= AURA_DRIFT_EPS ||
+        Math.abs(gy - paintedDriftY) >= AURA_DRIFT_EPS
+      ) {
+        if (paintedDriftX !== gx || paintedDriftY !== gy) {
+          paintedDriftX = gx;
+          paintedDriftY = gy;
+          glassDriftEl.style.transform = `translate3d(${gx.toFixed(2)}px, ${gy.toFixed(2)}px, 0)`;
+        }
       }
     }
 
@@ -1364,11 +1393,11 @@
         lightAngle = targetAngle;
         driftPhase = targetDrift % FULL_TURN;
         targetDrift = driftPhase;
-        paintAura();
+        paintAura(true);
         return;
       }
 
-      paintAura();
+      paintAura(false);
       loopId = window.requestAnimationFrame(tick);
     }
 
@@ -1403,10 +1432,11 @@
       lightAngle = targetAngle;
       driftPhase = targetDrift;
       paintedAngle = NaN;
-      paintedDrift = NaN;
+      paintedDriftX = NaN;
+      paintedDriftY = NaN;
 
       paintTip();
-      paintAura();
+      paintAura(true);
       root.classList.add("is-awake");
       setSuppressed(!isYielded);
     }
@@ -1436,6 +1466,7 @@
       lastTarget = null;
       pendingTarget = null;
       lastTopLayer = null;
+      scrollBoxCache = new WeakMap();
       activeScrollBox = null;
       pushX = 0;
       pushY = 0;
@@ -1555,6 +1586,7 @@
     }
 
     function sync() {
+      scrollBoxCache = new WeakMap();
       if (!isAwake) {
         return instance;
       }
@@ -1564,6 +1596,7 @@
     }
 
     function onScroll() {
+      scrollBoxCache = new WeakMap();
       if (!isAwake) {
         return;
       }
@@ -1590,6 +1623,7 @@
     }
 
     function onResize() {
+      scrollBoxCache = new WeakMap();
       screenW = window.innerWidth;
       screenH = window.innerHeight;
       startLoop();
