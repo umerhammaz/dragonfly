@@ -818,8 +818,10 @@
   const CURRENT_SCRIPT = typeof document !== "undefined" ? document.currentScript : null;
   const variantAssetCache = new Map();
   const bakedLayerCache = new Map();
+  const pendingBakes = new Map();
   const maskImgCache = new Map();
   let canvasFilterSupport = null;
+  let bakeGen = 0;
 
   function limit(value, low, high) {
     return value < low ? low : value > high ? high : value;
@@ -900,11 +902,43 @@
     g.closePath();
   }
 
-  function bakeVariantLayers(name, spec, scale, light, glow, maskImg) {
-    if (!supportsCanvasFilter() || name === "none") return null;
-    const key = `${name}|${scale.toFixed(2)}|${light.toFixed(2)}|${glow.toFixed(2)}`;
+  function bakeCacheKey(name, scale, light, glow) {
+    return `${name}|${scale.toFixed(2)}|${light.toFixed(2)}|${glow.toFixed(2)}`;
+  }
+
+  function canvasToBlobUrl(canvas) {
+    if (typeof canvas.toBlob !== "function" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
+      try {
+        canvas.toBlob((blob) => {
+          resolve(blob ? URL.createObjectURL(blob) : null);
+        });
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  function revokeBakedCache() {
+    bakeGen++;
+    pendingBakes.clear();
+    if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+      for (const baked of bakedLayerCache.values()) {
+        for (const u of baked.urls) URL.revokeObjectURL(u);
+      }
+    }
+    bakedLayerCache.clear();
+  }
+
+  function bakeVariantLayersAsync(name, spec, scale, light, glow, maskImg) {
+    if (!supportsCanvasFilter() || name === "none") return Promise.resolve(null);
+    const key = bakeCacheKey(name, scale, light, glow);
     const cached = bakedLayerCache.get(key);
-    if (cached) return cached;
+    if (cached) return Promise.resolve(cached);
+    const inflight = pendingBakes.get(key);
+    if (inflight) return inflight;
 
     const sw = Math.max(1, Math.round(spec.w * scale));
     const sh = Math.max(1, Math.round(spec.h * scale));
@@ -917,7 +951,7 @@
 
     const sil = makeLayer(sw, sh);
     const core = makeLayer(sw, sh);
-    if (!sil.g || !core.g) return null;
+    if (!sil.g || !core.g) return Promise.resolve(null);
 
     if (name === "default") {
       sil.g.fillStyle = "#ffffff";
@@ -932,7 +966,7 @@
       const ch = sh * 0.86;
       core.g.drawImage(maskImg, (sw - cw) * 0.5, (sh - ch) * 0.5, cw, ch);
     } else {
-      return null;
+      return Promise.resolve(null);
     }
 
     // Hollow outer rim matching .cursor-body drop-shadow without wrapping backdrop-filter.
@@ -965,7 +999,7 @@
       const layer = makeLayer(gw, gh);
       layer.g.filter = `drop-shadow(0 0 ${(r1 * scale).toFixed(2)}px rgba(255, 255, 255, ${a1})) drop-shadow(0 0 ${(r2 * scale).toFixed(2)}px rgba(255, 255, 255, ${a2}))`;
       layer.g.drawImage(glowSrc.c, glowPad, glowPad, sw, sh);
-      return `url("${layer.c.toDataURL()}")`;
+      return layer.c;
     };
 
     const caustic = makeLayer(sw, sh);
@@ -996,20 +1030,42 @@
       const out = makeLayer(shw, shh);
       out.g.filter = `blur(${(blurCss * scale).toFixed(2)}px)`;
       out.g.drawImage(src.c, shadowPad, shadowPad, sw, sh);
-      return `url("${out.c.toDataURL()}")`;
+      return out.c;
     };
 
     const restCaustic = Math.min(1, light * 0.65 + glow * 0.35);
     const restBlur = name === "grabbing" ? 1.4 : 2.8;
-    const baked = {
-      rim: `url("${rim.c.toDataURL()}")`,
-      glow: renderGlow(2.5, 0.62, 8, 0.3),
-      glowPressed: renderGlow(1.8, 0.56, 5, 0.2),
-      shadow: renderShadow(restCaustic, restBlur),
-      shadowPressed: renderShadow(1, 1),
-    };
-    bakedLayerCache.set(key, baked);
-    return baked;
+    const gen = bakeGen;
+    const job = Promise.all([
+      canvasToBlobUrl(rim.c),
+      canvasToBlobUrl(renderGlow(2.5, 0.62, 8, 0.3)),
+      canvasToBlobUrl(renderGlow(1.8, 0.56, 5, 0.2)),
+      canvasToBlobUrl(renderShadow(restCaustic, restBlur)),
+      canvasToBlobUrl(renderShadow(1, 1)),
+    ]).then((urls) => {
+      pendingBakes.delete(key);
+      if (gen !== bakeGen || urls.some((u) => !u)) {
+        if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+          for (const u of urls) {
+            if (u) URL.revokeObjectURL(u);
+          }
+        }
+        return null;
+      }
+      const baked = {
+        urls,
+        rim: `url("${urls[0]}")`,
+        glow: `url("${urls[1]}")`,
+        glowPressed: `url("${urls[2]}")`,
+        shadow: `url("${urls[3]}")`,
+        shadowPressed: `url("${urls[4]}")`,
+      };
+      bakedLayerCache.set(key, baked);
+      return baked;
+    });
+
+    pendingBakes.set(key, job);
+    return job;
   }
 
   function makeSpan(className) {
@@ -1313,53 +1369,85 @@
     }
 
     let bakedScale = 0;
+    let activeBakeKey = "";
+    let prewarmTimer = 0;
 
-    function syncBakedVariant() {
-      if (isDestroyed || variantName === "none") {
-        root.classList.remove("is-baked");
-        return;
-      }
-      const spec = VARIANTS[variantName];
-      const dpr = window.devicePixelRatio || 1;
-      const scale = Math.min(MAX_BAKE_SCALE, Math.max(1, dpr * opts.size));
-      bakedScale = scale;
-
-      let maskImg = null;
-      if (variantName !== "default") {
-        if (!spec.mask) {
-          root.classList.remove("is-baked");
-          return;
-        }
-        const targetVariant = variantName;
-        const entry = getMaskImage(targetVariant, spec, () => {
-          if (!isDestroyed && variantName === targetVariant) {
-            syncBakedVariant();
-          }
-        });
-        if (!entry.ready) {
-          root.classList.remove("is-baked");
-          return;
-        }
-        maskImg = entry.img;
-      }
-
-      let baked = null;
-      try {
-        baked = bakeVariantLayers(variantName, spec, scale, opts.light, opts.glow, maskImg);
-      } catch {
-        baked = null;
-      }
-      if (!baked) {
-        root.classList.remove("is-baked");
-        return;
-      }
-
+    function applyBakedLayers(baked) {
       root.style.setProperty("--rim-img", baked.rim);
       root.style.setProperty("--glow-img", baked.glow);
       root.style.setProperty("--glow-pressed-img", baked.glowPressed);
       root.style.setProperty("--shadow-img", baked.shadow);
       root.style.setProperty("--shadow-pressed-img", baked.shadowPressed);
       root.classList.add("is-baked");
+    }
+
+    function schedulePointerPrewarm(scale) {
+      if (isDestroyed || prewarmTimer || !supportsCanvasFilter()) return;
+      const pKey = bakeCacheKey("pointer", scale, opts.light, opts.glow);
+      if (bakedLayerCache.has(pKey) || pendingBakes.has(pKey)) return;
+      const run = () => {
+        prewarmTimer = 0;
+        if (isDestroyed) return;
+        const pSpec = VARIANTS.pointer;
+        const kick = (img) => {
+          if (!isDestroyed) {
+            bakeVariantLayersAsync("pointer", pSpec, scale, opts.light, opts.glow, img);
+          }
+        };
+        const entry = getMaskImage("pointer", pSpec, () => {
+          if (entry.ready) kick(entry.img);
+        });
+        if (entry.ready) kick(entry.img);
+      };
+      if (typeof window.requestIdleCallback === "function") {
+        prewarmTimer = window.requestIdleCallback(run, { timeout: 250 });
+      } else {
+        prewarmTimer = window.setTimeout(run, 120);
+      }
+    }
+
+    function syncBakedVariant() {
+      if (isDestroyed || variantName === "none" || !supportsCanvasFilter()) {
+        activeBakeKey = "";
+        root.classList.remove("is-baked");
+        return;
+      }
+      const targetVariant = variantName;
+      const spec = VARIANTS[targetVariant];
+      const dpr = window.devicePixelRatio || 1;
+      const scale = Math.min(MAX_BAKE_SCALE, Math.max(1, dpr * opts.size));
+      bakedScale = scale;
+      const key = bakeCacheKey(targetVariant, scale, opts.light, opts.glow);
+      activeBakeKey = key;
+
+      const cached = bakedLayerCache.get(key);
+      if (cached) {
+        applyBakedLayers(cached);
+        if (targetVariant === "default") schedulePointerPrewarm(scale);
+        return;
+      }
+
+      root.classList.remove("is-baked");
+
+      let maskImg = null;
+      if (targetVariant !== "default") {
+        if (!spec.mask) return;
+        const entry = getMaskImage(targetVariant, spec, () => {
+          if (!isDestroyed && variantName === targetVariant) {
+            syncBakedVariant();
+          }
+        });
+        if (!entry.ready) return;
+        maskImg = entry.img;
+      }
+
+      bakeVariantLayersAsync(targetVariant, spec, scale, opts.light, opts.glow, maskImg).then((baked) => {
+        if (isDestroyed || !baked || variantName !== targetVariant || activeBakeKey !== key) {
+          return;
+        }
+        applyBakedLayers(baked);
+        if (targetVariant === "default") schedulePointerPrewarm(scale);
+      });
     }
 
     function applyVariant(nextVariant) {
@@ -2031,6 +2119,16 @@
         }
       }
       piercedShadows.clear();
+
+      if (prewarmTimer) {
+        if (typeof window.cancelIdleCallback === "function") {
+          window.cancelIdleCallback(prewarmTimer);
+        } else {
+          window.clearTimeout(prewarmTimer);
+        }
+        prewarmTimer = 0;
+      }
+      revokeBakedCache();
 
       if (docSuppressHandle) {
         docSuppressHandle.remove();

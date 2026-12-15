@@ -30,8 +30,9 @@ const GLINT_TAIL_ALPHA = 0.24;
 const GLINT_HEAD_ALPHA = 0.72;
 const BOTTOM_FADE_START = 0.8;
 const BOTTOM_FADE_MID_ALPHA = 0.62;
-const KNOCKOUT_TEX_SIZE = 64;
 const KNOCKOUT_SCALE = 1.76;
+const ATLAS_GUTTER_PX = 2;
+const ATLAS_ROWS = 3;
 
 const SPOKE_ANGLES_DEG = [-105, -70, -35, 0, 35, 70, 105];
 const SPOKE_ANGLES_RAD = SPOKE_ANGLES_DEG.map((deg) => deg * DEG_TO_RAD);
@@ -70,7 +71,7 @@ const VSYNC_SNAP_TOL = 0.002;
 const VSYNC_MIN_PERIOD = 1 / 150;
 const VSYNC_MAX_PERIOD = 1 / 45;
 const BG_IDLE_INTERVAL = 1 / 12;
-const BG_PULSAR_INTERVAL = 1 / 20;
+const BG_PULSAR_INTERVAL = 1 / 15;
 const CLOUD_TICK_INTERVAL = 1 / 30;
 const NODE_POS_EPS = 0.05;
 const NODE_SCALE_EPS = 0.001;
@@ -99,7 +100,7 @@ const WIDTH_BUFFER_PX = 2;
 const ORB_FADE_INNER = 0.56;
 
 const MODEL_IMAGES = new Map();
-const spriteAtlasCache = { px: 0, idle: [], active: [] };
+const spriteAtlasCache = { px: 0, stride: 0, canvas: null, ctx: null, bitmap: null, dirty: false, gen: 0 };
 
 function modIndex(k, len) {
   return ((k % len) + len) % len;
@@ -141,29 +142,23 @@ function evalCssEase(x) {
   return 3 * mt * mt * t * 0.1 + 3 * mt * t * t + t * t * t;
 }
 
-function createKnockoutStamp() {
-  const c = document.createElement("canvas");
-  c.width = KNOCKOUT_TEX_SIZE;
-  c.height = KNOCKOUT_TEX_SIZE;
-  const g = c.getContext("2d");
-  if (!g) return c;
-  const half = KNOCKOUT_TEX_SIZE * 0.5;
-  const grad = g.createRadialGradient(half, half, 0, half, half, half);
+function paintKnockoutCell(g, px, stride) {
+  const oy = stride * 2;
+  const half = px * 0.5;
+  g.clearRect(0, oy, px, px);
+  const grad = g.createRadialGradient(half, oy + half, 0, half, oy + half, half);
   grad.addColorStop(0, "rgba(0,0,0,1)");
   grad.addColorStop(0.58, "rgba(0,0,0,1)");
   grad.addColorStop(0.74, "rgba(0,0,0,0.92)");
   grad.addColorStop(1, "rgba(0,0,0,0)");
   g.fillStyle = grad;
-  g.fillRect(0, 0, KNOCKOUT_TEX_SIZE, KNOCKOUT_TEX_SIZE);
-  return c;
+  g.fillRect(0, oy, px, px);
 }
 
-function bakeModelSprite(entry, px, grayscale, brightness, modelName) {
-  const c = document.createElement("canvas");
-  c.width = px;
-  c.height = px;
-  const g = c.getContext("2d");
-  if (!g) return c;
+function paintModelCell(g, entry, col, row, px, stride, grayscale, brightness, modelName) {
+  const ox = col * stride;
+  const oy = row * stride;
+  g.clearRect(ox, oy, px, px);
 
   if (entry.state === "loaded" && entry.img.naturalWidth > 0 && entry.img.naturalHeight > 0) {
     const nw = entry.img.naturalWidth;
@@ -174,12 +169,21 @@ function bakeModelSprite(entry, px, grayscale, brightness, modelName) {
     const dx = (px - dw) * 0.5;
     const dy = (px - dh) * 0.5;
     if ("filter" in g) {
+      g.save();
+      g.beginPath();
+      g.rect(ox, oy, px, px);
+      g.clip();
       g.filter = `grayscale(${grayscale}) brightness(${brightness})`;
-      g.drawImage(entry.img, dx, dy, dw, dh);
-      g.filter = "none";
+      g.drawImage(entry.img, ox + dx, oy + dy, dw, dh);
+      g.restore();
     } else {
-      g.drawImage(entry.img, dx, dy, dw, dh);
-      const id = g.getImageData(0, 0, px, px);
+      const tmp = document.createElement("canvas");
+      tmp.width = px;
+      tmp.height = px;
+      const tg = tmp.getContext("2d");
+      if (!tg) return;
+      tg.drawImage(entry.img, dx, dy, dw, dh);
+      const id = tg.getImageData(0, 0, px, px);
       const d = id.data;
       const keep = 1 - grayscale;
       for (let i = 0; i < d.length; i += 4) {
@@ -189,9 +193,10 @@ function bakeModelSprite(entry, px, grayscale, brightness, modelName) {
         d[i + 1] = Math.min(255, (luma * grayscale + d[i + 1] * keep) * brightness);
         d[i + 2] = Math.min(255, (luma * grayscale + d[i + 2] * keep) * brightness);
       }
-      g.putImageData(id, 0, 0);
+      tg.putImageData(id, 0, 0);
+      g.drawImage(tmp, ox, oy);
     }
-    return c;
+    return;
   }
 
   if (entry.state === "error") {
@@ -199,9 +204,49 @@ function bakeModelSprite(entry, px, grayscale, brightness, modelName) {
     g.font = `600 ${Math.round(px * 0.34)}px "Geist Mono", monospace`;
     g.textAlign = "center";
     g.textBaseline = "middle";
-    g.fillText(initialsOf(modelName), px * 0.5, px * 0.5);
+    g.fillText(initialsOf(modelName), ox + px * 0.5, oy + px * 0.5);
   }
-  return c;
+}
+
+function scheduleAtlasBitmap(onReady) {
+  if (spriteAtlasCache.dirty || !spriteAtlasCache.canvas || typeof createImageBitmap !== "function") return;
+  spriteAtlasCache.dirty = true;
+  queueMicrotask(() => {
+    spriteAtlasCache.dirty = false;
+    if (!spriteAtlasCache.canvas) return;
+    const gen = ++spriteAtlasCache.gen;
+    createImageBitmap(spriteAtlasCache.canvas)
+      .then((bmp) => {
+        if (gen !== spriteAtlasCache.gen) {
+          bmp.close?.();
+          return;
+        }
+        spriteAtlasCache.bitmap?.close?.();
+        spriteAtlasCache.bitmap = bmp;
+        onReady?.();
+      })
+      .catch(() => {});
+  });
+}
+
+function addTrimmedSpoke(ctx, x0, y0, qx, qy, x2, y2, straight, len, trimR) {
+  if (straight) {
+    const frac = len > 1 && trimR > 0 ? clamp(trimR / len, 0, 0.95) : 0;
+    ctx.moveTo(x0 + (x2 - x0) * frac, y0 + (y2 - y0) * frac);
+    ctx.lineTo(x2, y2);
+    return;
+  }
+  const t0 = len > 1 && trimR > 0 ? clamp(trimR / len, 0, 0.85) : 0;
+  if (t0 <= 0.001) {
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo(qx, qy, x2, y2);
+    return;
+  }
+  const mt = 1 - t0;
+  const sx = mt * mt * x0 + 2 * mt * t0 * qx + t0 * t0 * x2;
+  const sy = mt * mt * y0 + 2 * mt * t0 * qy + t0 * t0 * y2;
+  ctx.moveTo(sx, sy);
+  ctx.quadraticCurveTo(mt * qx + t0 * x2, mt * qy + t0 * y2, x2, y2);
 }
 
 function getModelEntry(model, onReady) {
@@ -302,16 +347,22 @@ export function mount(stage) {
   const fx = cloudHost
     ? mountScreen2Cloud(cloudHost, { externalTick: true, baseSize: CLOUD_LAYOUT_SIZE })
     : null;
-  const knockoutStamp = createKnockoutStamp();
 
   let destroyed = false;
   const modelEntries = new Array(MODELS.length);
+  const onAtlasReady = () => {
+    if (!destroyed && reducedMotion.matches) paint(0);
+  };
+
   const rebakeSingleModel = (modelIdx) => {
-    if (destroyed || !spriteAtlasCache.px) return;
+    if (destroyed || !spriteAtlasCache.ctx || !spriteAtlasCache.px) return;
     const entry = modelEntries[modelIdx];
     const name = MODELS[modelIdx].name;
-    spriteAtlasCache.idle[modelIdx] = bakeModelSprite(entry, spriteAtlasCache.px, 0.75, 0.78, name);
-    spriteAtlasCache.active[modelIdx] = bakeModelSprite(entry, spriteAtlasCache.px, 0.15, 0.98, name);
+    const px = spriteAtlasCache.px;
+    const stride = spriteAtlasCache.stride;
+    paintModelCell(spriteAtlasCache.ctx, entry, modelIdx, 0, px, stride, 0.75, 0.78, name);
+    paintModelCell(spriteAtlasCache.ctx, entry, modelIdx, 1, px, stride, 0.15, 0.98, name);
+    scheduleAtlasBitmap(onAtlasReady);
     if (reducedMotion.matches) paint(0);
   };
 
@@ -322,15 +373,26 @@ export function mount(stage) {
 
   const ensureIconSprites = (px) => {
     const targetPx = Math.max(24, px);
-    if (spriteAtlasCache.px === targetPx && spriteAtlasCache.idle.length === MODELS.length) return;
+    if (spriteAtlasCache.px === targetPx && spriteAtlasCache.canvas) return;
+    const stride = targetPx + ATLAS_GUTTER_PX;
+    const c = spriteAtlasCache.canvas || document.createElement("canvas");
+    c.width = MODELS.length * stride;
+    c.height = ATLAS_ROWS * stride;
+    const g = c.getContext("2d");
+    if (!g) return;
     spriteAtlasCache.px = targetPx;
-    spriteAtlasCache.idle = new Array(MODELS.length);
-    spriteAtlasCache.active = new Array(MODELS.length);
+    spriteAtlasCache.stride = stride;
+    spriteAtlasCache.canvas = c;
+    spriteAtlasCache.ctx = g;
+    spriteAtlasCache.bitmap?.close?.();
+    spriteAtlasCache.bitmap = null;
     for (let i = 0; i < MODELS.length; i++) {
       const name = MODELS[i].name;
-      spriteAtlasCache.idle[i] = bakeModelSprite(modelEntries[i], targetPx, 0.75, 0.78, name);
-      spriteAtlasCache.active[i] = bakeModelSprite(modelEntries[i], targetPx, 0.15, 0.98, name);
+      paintModelCell(g, modelEntries[i], i, 0, targetPx, stride, 0.75, 0.78, name);
+      paintModelCell(g, modelEntries[i], i, 1, targetPx, stride, 0.15, 0.98, name);
     }
+    paintKnockoutCell(g, targetPx, stride);
+    scheduleAtlasBitmap(onAtlasReady);
   };
 
   let audioCtx = null;
@@ -539,6 +601,8 @@ export function mount(stage) {
   let orbMaskR = 240;
   let spokeOrbGrad = null;
   let bottomFadeGrad = null;
+  let outerRingPath = null;
+  let echoRingPath = null;
   let outerVisRad = Math.PI;
   let echoVisRad = Math.PI;
   let ringsClearTop = 0;
@@ -572,6 +636,7 @@ export function mount(stage) {
   let conduitEy = 0;
   let conduitQx = 0;
   let conduitQy = 0;
+  let conduitLen = 1;
   let conduitStrength = 0;
   let pulseClock = 0;
 
@@ -701,6 +766,7 @@ export function mount(stage) {
     const dx = conduitEx;
     const dy = conduitEy - orbOffsetY;
     const cLen = Math.hypot(dx, dy) || 1;
+    conduitLen = cLen;
     const cNx = -dy / cLen;
     const cNy = dx / cLen;
     const curve = -Math.sin(conduitAng) * CONDUIT_CURVE_PX;
@@ -736,12 +802,14 @@ export function mount(stage) {
   const drawRings = (staticMode) => {
     if (!ringsCtx || !rigW || !rigH) return;
     const cx = rigW * 0.5;
+    const trimR = Math.max(0, orbMaskR * ORB_FADE_INNER - 2);
+    ringsCtx.globalCompositeOperation = "source-over";
+    ringsCtx.globalAlpha = 1;
     ringsCtx.setTransform(ringsDpr, 0, 0, ringsDpr, 0, 0);
     ringsCtx.clearRect(0, ringsClearTop, rigW, rigH - ringsClearTop);
-    ringsCtx.save();
-    ringsCtx.translate(cx, orbitCy);
+    ringsCtx.setTransform(ringsDpr, 0, 0, ringsDpr, cx * ringsDpr, orbitCy * ringsDpr);
 
-    // 1. Spokes, conduit & pulse masked directly by radial gradient strokeStyle (no orb destination-out flush).
+    // 1. Spokes, conduit & pulse trimmed past invisible orb core and masked via radial strokeStyle.
     ringsCtx.lineWidth = 1;
     ringsCtx.lineCap = "butt";
     ringsCtx.strokeStyle = spokeOrbGrad || "#ffffff";
@@ -751,12 +819,18 @@ export function mount(stage) {
       const sp = spokes[i];
       if (sp.glow >= SPOKE_IDLE_GLOW_EPS) continue;
       hasIdleSpokes = true;
-      ringsCtx.moveTo(0, orbOffsetY);
-      if (Math.abs(sp.bow) < SPOKE_STRAIGHT_EPS) {
-        ringsCtx.lineTo(sp.x2, sp.y2);
-      } else {
-        ringsCtx.quadraticCurveTo(sp.qx, sp.qy, sp.x2, sp.y2);
-      }
+      addTrimmedSpoke(
+        ringsCtx,
+        0,
+        orbOffsetY,
+        sp.qx,
+        sp.qy,
+        sp.x2,
+        sp.y2,
+        Math.abs(sp.bow) < SPOKE_STRAIGHT_EPS,
+        sp.len,
+        trimR
+      );
     }
     if (hasIdleSpokes) {
       ringsCtx.globalAlpha = SPOKE_BASE_ALPHA;
@@ -767,12 +841,18 @@ export function mount(stage) {
       if (sp.glow < SPOKE_IDLE_GLOW_EPS) continue;
       ringsCtx.globalAlpha = SPOKE_BASE_ALPHA + sp.glow * SPOKE_GLOW_ALPHA;
       ringsCtx.beginPath();
-      ringsCtx.moveTo(0, orbOffsetY);
-      if (Math.abs(sp.bow) < SPOKE_STRAIGHT_EPS) {
-        ringsCtx.lineTo(sp.x2, sp.y2);
-      } else {
-        ringsCtx.quadraticCurveTo(sp.qx, sp.qy, sp.x2, sp.y2);
-      }
+      addTrimmedSpoke(
+        ringsCtx,
+        0,
+        orbOffsetY,
+        sp.qx,
+        sp.qy,
+        sp.x2,
+        sp.y2,
+        Math.abs(sp.bow) < SPOKE_STRAIGHT_EPS,
+        sp.len,
+        trimR
+      );
       ringsCtx.stroke();
     }
 
@@ -781,8 +861,7 @@ export function mount(stage) {
       ringsCtx.lineCap = "round";
       ringsCtx.globalAlpha = CONDUIT_ALPHA * conduitStrength;
       ringsCtx.beginPath();
-      ringsCtx.moveTo(conduitEx, conduitEy);
-      ringsCtx.quadraticCurveTo(conduitQx, conduitQy, 0, orbOffsetY);
+      addTrimmedSpoke(ringsCtx, 0, orbOffsetY, conduitQx, conduitQy, conduitEx, conduitEy, false, conduitLen, trimR);
       ringsCtx.stroke();
 
       const activeDur = PULSE_CYCLE_SEC * PULSE_ACTIVE_SHARE;
@@ -816,19 +895,17 @@ export function mount(stage) {
     }
 
     ringsCtx.strokeStyle = "#ffffff";
-    if (rigW > MOBILE_BP) {
+    if (rigW > MOBILE_BP && echoRingPath) {
       ringsCtx.lineWidth = 1;
       ringsCtx.globalAlpha = ECHO_RING_ALPHA;
-      ringsCtx.beginPath();
-      ringsCtx.arc(0, 0, orbitR * ECHO_RING_RATIO, -HALF_PI - echoVisRad, -HALF_PI + echoVisRad);
-      ringsCtx.stroke();
+      ringsCtx.stroke(echoRingPath);
     }
 
-    ringsCtx.lineWidth = 1;
-    ringsCtx.globalAlpha = OUTER_RING_ALPHA;
-    ringsCtx.beginPath();
-    ringsCtx.arc(0, 0, orbitR, -HALF_PI - outerVisRad, -HALF_PI + outerVisRad);
-    ringsCtx.stroke();
+    if (outerRingPath) {
+      ringsCtx.lineWidth = 1;
+      ringsCtx.globalAlpha = OUTER_RING_ALPHA;
+      ringsCtx.stroke(outerRingPath);
+    }
 
     ringsCtx.lineCap = "round";
     for (let k = 0; k < 2; k++) {
@@ -837,13 +914,20 @@ export function mount(stage) {
       strokeVisibleGlint(base + GLINT_HEAD_OFFSET_RAD, GLINT_HEAD_SPAN_RAD, 1.75, GLINT_HEAD_ALPHA);
     }
 
-    // 2. Single destination-out batch: node knockouts + narrow bottom-corner fades.
+    const atlasSrc = spriteAtlasCache.bitmap || spriteAtlasCache.canvas;
+    const cellPx = spriteAtlasCache.px;
+    const stride = spriteAtlasCache.stride;
+
+    // 2. Single destination-out batch: node knockouts from packed atlas + narrow bottom-corner fades.
     ringsCtx.globalCompositeOperation = "destination-out";
-    for (let i = 0; i < visibleSlots.length; i++) {
-      const slot = visibleSlots[i];
-      const d = cachedNodeSize * KNOCKOUT_SCALE * slot.scale;
-      ringsCtx.globalAlpha = clamp(slot.vis * MASK_VIS_GAIN, 0, 1);
-      ringsCtx.drawImage(knockoutStamp, slot.x - d * 0.5, slot.y - d * 0.5, d, d);
+    if (atlasSrc && cellPx > 0) {
+      const koY = stride * 2;
+      for (let i = 0; i < visibleSlots.length; i++) {
+        const slot = visibleSlots[i];
+        const d = cachedNodeSize * KNOCKOUT_SCALE * slot.scale;
+        ringsCtx.globalAlpha = clamp(slot.vis * MASK_VIS_GAIN, 0, 1);
+        ringsCtx.drawImage(atlasSrc, 0, koY, cellPx, cellPx, slot.x - d * 0.5, slot.y - d * 0.5, d, d);
+      }
     }
     ringsCtx.globalAlpha = 1;
 
@@ -859,9 +943,9 @@ export function mount(stage) {
       }
     }
 
-    // 3. Blit pre-baked dual-state model icons directly onto ringsCanvas (frame-locked to knockouts).
+    // 3. Blit dual-state model icons from the single VRAM-resident sprite sheet.
     ringsCtx.globalCompositeOperation = "source-over";
-    if (spriteAtlasCache.idle.length === MODELS.length) {
+    if (atlasSrc && cellPx > 0) {
       for (let i = 0; i < visibleSlots.length; i++) {
         const slot = visibleSlots[i];
         const mIdx = slot.modelIndex;
@@ -878,28 +962,26 @@ export function mount(stage) {
         const halfSz = sz * 0.5;
         const drawX = slot.x - halfSz;
         const drawY = slot.y - halfSz;
-        const idleImg = spriteAtlasCache.idle[mIdx];
-        const activeImg = spriteAtlasCache.active[mIdx];
+        const sx = mIdx * stride;
 
         if (t <= 0.002) {
           ringsCtx.globalAlpha = totalAlpha;
-          ringsCtx.drawImage(idleImg, drawX, drawY, sz, sz);
+          ringsCtx.drawImage(atlasSrc, sx, 0, cellPx, cellPx, drawX, drawY, sz, sz);
         } else if (t >= 0.998) {
           ringsCtx.globalAlpha = totalAlpha;
-          ringsCtx.drawImage(activeImg, drawX, drawY, sz, sz);
+          ringsCtx.drawImage(atlasSrc, sx, stride, cellPx, cellPx, drawX, drawY, sz, sz);
         } else {
           const aTop = totalAlpha * t;
           const aBot = clamp((totalAlpha - aTop) / Math.max(1e-4, 1 - aTop), 0, 1);
           ringsCtx.globalAlpha = aBot;
-          ringsCtx.drawImage(idleImg, drawX, drawY, sz, sz);
+          ringsCtx.drawImage(atlasSrc, sx, 0, cellPx, cellPx, drawX, drawY, sz, sz);
           ringsCtx.globalAlpha = aTop;
-          ringsCtx.drawImage(activeImg, drawX, drawY, sz, sz);
+          ringsCtx.drawImage(atlasSrc, sx, stride, cellPx, cellPx, drawX, drawY, sz, sz);
         }
       }
     }
 
     ringsCtx.globalAlpha = 1;
-    ringsCtx.restore();
   };
 
   const paint = (dt) => {
@@ -907,7 +989,6 @@ export function mount(stage) {
     const isPausedByInput = hoveredK !== null || lockedK !== null;
     const targetSpeed = staticMode || isPausedByInput ? 0 : BASE_SPEED_SLOTS;
 
-    const pointerMoved = ptrDirty;
     if (ptrDirty) {
       ptrDirty = false;
       const rx = ptrClientX - rigLeft;
@@ -916,7 +997,7 @@ export function mount(stage) {
       ptrStageX = rx;
       ptrStageY = ry;
     }
-    const syncDom = dt <= 0 || pointerMoved || domSyncCounter === 0;
+    const syncDom = dt <= 0 || domSyncCounter === 0;
     if (dt > 0) {
       domSyncCounter = (domSyncCounter + 1) % DOM_SYNC_STRIDE;
     }
@@ -1036,7 +1117,7 @@ export function mount(stage) {
       }
       if (
         interactive &&
-        (becameInteractive || syncDom || slot.hovered || slot.focused) &&
+        (becameInteractive || syncDom || slot.focused) &&
         (
           !(Math.abs(x - slot.lastX) < NODE_POS_EPS) ||
           !(Math.abs(y - slot.lastY) < NODE_POS_EPS) ||
@@ -1274,6 +1355,10 @@ export function mount(stage) {
     };
     outerVisRad = computeArcSpan(orbitR);
     echoVisRad = computeArcSpan(orbitR * ECHO_RING_RATIO);
+    outerRingPath = new Path2D();
+    outerRingPath.arc(0, 0, orbitR, -HALF_PI - outerVisRad, -HALF_PI + outerVisRad);
+    echoRingPath = new Path2D();
+    echoRingPath.arc(0, 0, orbitR * ECHO_RING_RATIO, -HALF_PI - echoVisRad, -HALF_PI + echoVisRad);
     ringsClearTop = Math.max(0, Math.floor(orbitCy - orbitR * ECHO_RING_RATIO - cachedNodeSize - 4));
 
     const fadeY = h * BOTTOM_FADE_START - orbitCy;

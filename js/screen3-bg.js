@@ -129,6 +129,14 @@ const EMBER_LIFE_MAX = 0.36;
 const ORB_ZONE_EPS = 0.5;
 const STATIC_BAKE_DEBOUNCE_MS = 80;
 const DIRTY_PAD_PX = 3;
+const STAR_ALPHA_BUCKETS = 12;
+const STAR_ALPHA_MIN = 0.015;
+const STAR_ALPHA_MAX = 0.3;
+const STAR_BUCKET_SCALE = STAR_ALPHA_BUCKETS / (STAR_ALPHA_MAX - STAR_ALPHA_MIN);
+const STAR_BUCKET_ALPHAS = new Float32Array(STAR_ALPHA_BUCKETS);
+for (let b = 0; b < STAR_ALPHA_BUCKETS; b++) {
+  STAR_BUCKET_ALPHAS[b] = STAR_ALPHA_MIN + ((b + 0.5) * (STAR_ALPHA_MAX - STAR_ALPHA_MIN)) / STAR_ALPHA_BUCKETS;
+}
 
 let cachedNebulaSprites = null;
 let cachedGrainTile = null;
@@ -496,6 +504,9 @@ export function mountScreen3Bg(host) {
   let staticStars = [];
   let twinkleStars = [];
   let bakedTwinkle = [];
+  let spikeStars = [];
+  const starHead = new Int16Array(STAR_ALPHA_BUCKETS);
+  let starNext = new Int16Array(0);
   let bottomGrad = null;
 
   let orbX = 0;
@@ -513,6 +524,7 @@ export function mountScreen3Bg(host) {
 
   const rebuildTwinkleCache = () => {
     bakedTwinkle = [];
+    spikeStars = [];
     if (!width || !height) return;
     const wellX = orbX || width * 0.5;
     const wellY = orbY || height * 0.52;
@@ -539,7 +551,7 @@ export function mountScreen3Bg(host) {
       const effAlpha = st.alpha * wellAtt;
       if (effAlpha < 0.015) continue;
       const pad = Math.ceil(Math.max(st.r, st.spike) + 2);
-      bakedTwinkle.push({
+      const item = {
         x,
         y,
         r: st.r,
@@ -549,7 +561,12 @@ export function mountScreen3Bg(host) {
         spike: st.spike,
         spikeEffAlpha: st.spike > 0 ? ANCHOR_SPIKE_ALPHA * wellAtt : 0,
         pad
-      });
+      };
+      bakedTwinkle.push(item);
+      if (st.spike > 0) spikeStars.push(item);
+    }
+    if (starNext.length < bakedTwinkle.length) {
+      starNext = new Int16Array(bakedTwinkle.length);
     }
     fullClearNeeded = true;
   };
@@ -837,21 +854,41 @@ export function mountScreen3Bg(host) {
     ctx.fillStyle = "#ffffff";
     ctx.strokeStyle = "#ffffff";
 
-    // 1. Dynamic twinkling stars only (static stars & nebulae stay on staticCanvas).
+    // 1. Dynamic twinkling stars batched into quantized alpha buckets.
+    starHead.fill(-1);
     for (let i = 0; i < bakedTwinkle.length; i++) {
       const st = bakedTwinkle[i];
       const twinkle = staticMode ? 1 : 0.76 + 0.24 * Math.sin(clock * st.twinkleRate + st.twinklePhase);
       const alpha = st.effAlpha * twinkle;
-      if (alpha < 0.015) continue;
+      if (alpha < STAR_ALPHA_MIN) continue;
+      let b = ((alpha - STAR_ALPHA_MIN) * STAR_BUCKET_SCALE) | 0;
+      if (b < 0) b = 0;
+      else if (b >= STAR_ALPHA_BUCKETS) b = STAR_ALPHA_BUCKETS - 1;
+      starNext[i] = starHead[b];
+      starHead[b] = i;
+    }
 
-      ctx.globalAlpha = alpha;
+    for (let b = 0; b < STAR_ALPHA_BUCKETS; b++) {
+      let idx = starHead[b];
+      if (idx === -1) continue;
+      ctx.globalAlpha = STAR_BUCKET_ALPHAS[b];
       ctx.beginPath();
-      ctx.arc(st.x, st.y, st.r, 0, TAU);
+      while (idx !== -1) {
+        const st = bakedTwinkle[idx];
+        ctx.moveTo(st.x + st.r, st.y);
+        ctx.arc(st.x, st.y, st.r, 0, TAU);
+        idx = starNext[idx];
+      }
       ctx.fill();
+    }
 
-      if (st.spike > 0) {
+    if (spikeStars.length > 0) {
+      ctx.lineWidth = 0.6;
+      for (let i = 0; i < spikeStars.length; i++) {
+        const st = spikeStars[i];
+        const twinkle = staticMode ? 1 : 0.76 + 0.24 * Math.sin(clock * st.twinkleRate + st.twinklePhase);
+        if (st.effAlpha * twinkle < STAR_ALPHA_MIN) continue;
         ctx.globalAlpha = st.spikeEffAlpha * twinkle;
-        ctx.lineWidth = 0.6;
         ctx.beginPath();
         ctx.moveTo(st.x - st.spike, st.y);
         ctx.lineTo(st.x + st.spike, st.y);
