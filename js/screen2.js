@@ -1,4 +1,5 @@
-import { LOGO_BASE, MODELS } from "./models.js";
+import { createAudioTick } from "./audio-tick.js";
+import { LOGO_BASE, MODELS, preloadModels } from "./models.js";
 import { mountScreen2Cloud } from "./screen2-cloud.js";
 
 const CYCLE_INTERVAL_MS = 2200;
@@ -32,6 +33,18 @@ function createItemEl(model) {
   return item;
 }
 
+function setItemModel(item, model) {
+  const img = item.querySelector(".llm-pill__icon");
+  const label = item.querySelector(".llm-pill__name");
+  const nextSrc = `${LOGO_BASE}${model.file}`;
+  if (img && img.getAttribute("src") !== nextSrc) {
+    img.src = nextSrc;
+  }
+  if (label && label.textContent !== model.name) {
+    label.textContent = model.name;
+  }
+}
+
 export function mount(stage) {
   const pill = stage.querySelector(".llm-pill");
   const viewport = stage.querySelector(".llm-pill__viewport");
@@ -59,8 +72,9 @@ export function mount(stage) {
     return top;
   };
 
+  let destroyed = false;
   const syncCloudCenter = () => {
-    if (!bgHost || !frame) return;
+    if (destroyed || !bgHost || !frame) return;
     const frameMin = Math.min(frame.clientWidth, frame.clientHeight);
     let offsetY = 0;
     let scale = CLOUD_SCALE_DEFAULT;
@@ -92,44 +106,17 @@ export function mount(stage) {
   let widths = [];
   let isHovered = false;
   let isFocused = false;
-  let destroyed = false;
   let lastWheelAt = 0;
   let cycleTimer = 0;
   let cleanupTimer = 0;
   let squishTimer = 0;
-  let audioCtx = null;
+  let scrollRaf = 0;
+  const itemSlots = [viewport.querySelector(".llm-pill__item"), null];
+  let activeSlot = 0;
 
-  for (const model of MODELS) {
-    const img = new Image();
-    img.src = `${LOGO_BASE}${model.file}`;
-    img.decode?.().catch(() => {});
-  }
+  preloadModels();
 
-  const playTick = () => {
-    try {
-      if (!audioCtx) {
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      }
-      if (audioCtx.state === "suspended") audioCtx.resume();
-
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(760, audioCtx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(320, audioCtx.currentTime + 0.045);
-
-      gain.gain.setValueAtTime(0.04, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.045);
-
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.045);
-    } catch {
-      // Ignore blocked audio contexts
-    }
-  };
+  const playTick = createAudioTick({ startHz: 760, endHz: 320, duration: 0.045, volume: 0.04 });
 
   const applyWidth = (index) => {
     if (widths[index] > 0) {
@@ -140,25 +127,27 @@ export function mount(stage) {
   const measureWidths = () => {
     if (destroyed) return;
 
-    const probe = document.createElement("span");
-    probe.className = "llm-pill__item";
-    probe.style.position = "absolute";
-    probe.style.visibility = "hidden";
-    probe.style.pointerEvents = "none";
+    const frag = document.createDocumentFragment();
+    const probes = MODELS.map((model) => {
+      const probe = document.createElement("span");
+      probe.className = "llm-pill__item";
+      probe.style.position = "absolute";
+      probe.style.visibility = "hidden";
+      probe.style.pointerEvents = "none";
 
-    const probeImg = document.createElement("span");
-    probeImg.className = "llm-pill__icon";
-    const probeLabel = document.createElement("span");
-    probeLabel.className = "llm-pill__name";
-    probe.append(probeImg, probeLabel);
-    pill.append(probe);
-
-    widths = MODELS.map((model) => {
+      const probeImg = document.createElement("span");
+      probeImg.className = "llm-pill__icon";
+      const probeLabel = document.createElement("span");
+      probeLabel.className = "llm-pill__name";
       probeLabel.textContent = model.name;
-      return Math.ceil(probe.getBoundingClientRect().width) + WIDTH_BUFFER_PX;
+      probe.append(probeImg, probeLabel);
+      frag.append(probe);
+      return probe;
     });
+    pill.append(frag);
 
-    probe.remove();
+    widths = probes.map((probe) => Math.ceil(probe.getBoundingClientRect().width) + WIDTH_BUFFER_PX);
+    for (const probe of probes) probe.remove();
     applyWidth(currentIndex);
     if (!pill.classList.contains("is-ready")) {
       requestAnimationFrame(() => {
@@ -188,29 +177,38 @@ export function mount(stage) {
     currentIndex = nextIndex;
 
     clearTimeout(cleanupTimer);
-    for (const stale of viewport.querySelectorAll(".is-exit-up, .is-exit-down")) {
-      stale.remove();
+    const outgoing = itemSlots[activeSlot];
+    const nextSlotIdx = activeSlot ^ 1;
+    if (!itemSlots[nextSlotIdx]) {
+      itemSlots[nextSlotIdx] = createItemEl(MODELS[nextIndex]);
+    } else {
+      setItemModel(itemSlots[nextSlotIdx], MODELS[nextIndex]);
     }
-
-    const outgoing = viewport.querySelector(".is-current");
-    const incoming = createItemEl(MODELS[nextIndex]);
+    const incoming = itemSlots[nextSlotIdx];
+    incoming.classList.remove("is-exit-up", "is-exit-down", "is-enter-up", "is-enter-down");
     incoming.classList.add("is-current");
+    activeSlot = nextSlotIdx;
 
     applyWidth(nextIndex);
 
     if (reducedMotion.matches || !outgoing) {
-      outgoing?.remove();
+      if (outgoing) {
+        outgoing.classList.remove("is-current", "is-exit-up", "is-exit-down", "is-enter-up", "is-enter-down");
+        outgoing.remove();
+      }
       viewport.append(incoming);
     } else {
       const exitClass = direction > 0 ? "is-exit-up" : "is-exit-down";
       const enterClass = direction > 0 ? "is-enter-up" : "is-enter-down";
 
-      outgoing.classList.remove("is-current", "is-enter-up", "is-enter-down");
+      outgoing.classList.remove("is-current", "is-exit-up", "is-exit-down", "is-enter-up", "is-enter-down");
       outgoing.classList.add(exitClass);
       incoming.classList.add(enterClass);
+      if (!outgoing.isConnected) viewport.append(outgoing);
       viewport.append(incoming);
 
       cleanupTimer = setTimeout(() => {
+        outgoing.classList.remove(exitClass);
         outgoing.remove();
         incoming.classList.remove(enterClass);
       }, EXIT_CLEANUP_MS);
@@ -272,6 +270,14 @@ export function mount(stage) {
 
   const onMotionChange = () => scheduleCycle();
 
+  const onScroll = () => {
+    if (scrollRaf || destroyed) return;
+    scrollRaf = requestAnimationFrame(() => {
+      scrollRaf = 0;
+      syncCloudCenter();
+    });
+  };
+
   const syncLayout = () => {
     measureWidths();
     syncCloudCenter();
@@ -281,7 +287,7 @@ export function mount(stage) {
   resizeObserver.observe(stage);
   if (centerSlot) resizeObserver.observe(centerSlot);
 
-  stage.addEventListener("scroll", syncCloudCenter, { passive: true });
+  stage.addEventListener("scroll", onScroll, { passive: true });
   pill.addEventListener("click", onClick);
   pill.addEventListener("wheel", onWheel, { passive: false });
   pill.addEventListener("pointerenter", onPointerEnter, { passive: true });
@@ -300,8 +306,9 @@ export function mount(stage) {
     stopCycle();
     clearTimeout(cleanupTimer);
     clearTimeout(squishTimer);
+    if (scrollRaf) cancelAnimationFrame(scrollRaf);
     resizeObserver.disconnect();
-    stage.removeEventListener("scroll", syncCloudCenter);
+    stage.removeEventListener("scroll", onScroll);
     pill.removeEventListener("click", onClick);
     pill.removeEventListener("wheel", onWheel);
     pill.removeEventListener("pointerenter", onPointerEnter);
@@ -310,7 +317,6 @@ export function mount(stage) {
     pill.removeEventListener("focusout", onFocusOut);
     document.removeEventListener("visibilitychange", onVisibilityChange);
     reducedMotion.removeEventListener("change", onMotionChange);
-    if (audioCtx) audioCtx.close();
     fx?.destroy();
     bgHost?.remove();
   };

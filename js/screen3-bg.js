@@ -124,6 +124,8 @@ const STREAK_PEAK_MAX = 0.56;
 const STREAK_HEAD_R = 1.05;
 const STREAK_BLOOM_R = 4.4;
 const BLOOM_SPRITE_SIZE = 16;
+const STREAK_SPRITE_W = 128;
+const STREAK_LINE_W = 0.8;
 const EMBER_LIFE_MIN = 0.24;
 const EMBER_LIFE_MAX = 0.36;
 const ORB_ZONE_EPS = 0.5;
@@ -141,6 +143,7 @@ for (let b = 0; b < STAR_ALPHA_BUCKETS; b++) {
 let cachedNebulaSprites = null;
 let cachedGrainTile = null;
 let cachedBloomSprite = null;
+let cachedStreakSprite = null;
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -260,6 +263,22 @@ function bakeBloomSprite() {
   grad.addColorStop(1, "rgba(255,255,255,0)");
   g.fillStyle = grad;
   g.fillRect(0, 0, BLOOM_SPRITE_SIZE, BLOOM_SPRITE_SIZE);
+  return c;
+}
+
+function bakeStreakSprite() {
+  const c = document.createElement("canvas");
+  c.width = STREAK_SPRITE_W;
+  c.height = 1;
+  const g = c.getContext("2d");
+  if (!g) return c;
+
+  const grad = g.createLinearGradient(0, 0, STREAK_SPRITE_W, 0);
+  grad.addColorStop(0, "rgba(255,255,255,1)");
+  grad.addColorStop(0.24, "rgba(232,232,232,0.22)");
+  grad.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, STREAK_SPRITE_W, 1);
   return c;
 }
 
@@ -477,8 +496,12 @@ export function mountScreen3Bg(host) {
   if (!cachedBloomSprite) {
     cachedBloomSprite = bakeBloomSprite();
   }
+  if (!cachedStreakSprite) {
+    cachedStreakSprite = bakeStreakSprite();
+  }
   const sprites = cachedNebulaSprites;
   const bloomSprite = cachedBloomSprite;
+  const streakSprite = cachedStreakSprite;
   const grainPattern = staticCtx ? staticCtx.createPattern(cachedGrainTile, "repeat") : null;
   const rnd = mulberry32(BG_SEED ^ 0x993);
 
@@ -515,6 +538,8 @@ export function mountScreen3Bg(host) {
   let hasOrbZone = false;
   let staticBaked = false;
   let bakeTimer = 0;
+  let starClearTop = 0;
+  let starClearH = 0;
   let fullClearNeeded = true;
   let lastStaticMode = false;
 
@@ -568,6 +593,15 @@ export function mountScreen3Bg(host) {
     if (starNext.length < bakedTwinkle.length) {
       starNext = new Int16Array(bakedTwinkle.length);
     }
+    let minY = height;
+    let maxY = 0;
+    for (let i = 0; i < bakedTwinkle.length; i++) {
+      const st = bakedTwinkle[i];
+      if (st.y - st.pad < minY) minY = st.y - st.pad;
+      if (st.y + st.pad > maxY) maxY = st.y + st.pad;
+    }
+    starClearTop = Math.max(0, Math.floor(minY));
+    starClearH = maxY > minY ? Math.ceil(Math.min(height, maxY) - starClearTop) : 0;
     fullClearNeeded = true;
   };
 
@@ -575,6 +609,12 @@ export function mountScreen3Bg(host) {
     if (!staticCtx || !width || !height) return;
     clearTimeout(bakeTimer);
     bakeTimer = 0;
+    const cw = Math.max(1, Math.round(width * dpr));
+    const ch = Math.max(1, Math.round(height * dpr));
+    if (staticCanvas.width !== cw || staticCanvas.height !== ch) {
+      staticCanvas.width = cw;
+      staticCanvas.height = ch;
+    }
     staticBaked = true;
 
     staticCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -704,8 +744,10 @@ export function mountScreen3Bg(host) {
     const ch = Math.max(1, Math.round(h * dpr));
     canvas.width = cw;
     canvas.height = ch;
-    staticCanvas.width = cw;
-    staticCanvas.height = ch;
+    if (!staticBaked) {
+      staticCanvas.width = cw;
+      staticCanvas.height = ch;
+    }
 
     if ((!staticStars.length && !twinkleStars.length) || nextMobile !== isMobile) {
       isMobile = nextMobile;
@@ -729,7 +771,14 @@ export function mountScreen3Bg(host) {
     prevDirtyRects.length = 0;
     rebuildTwinkleCache();
     if (hasOrbZone) {
-      bakeStaticLayer();
+      if (staticBaked) {
+        clearTimeout(bakeTimer);
+        bakeTimer = setTimeout(() => {
+          if (!destroyed) bakeStaticLayer();
+        }, STATIC_BAKE_DEBOUNCE_MS);
+      } else {
+        bakeStaticLayer();
+      }
     }
   };
 
@@ -840,13 +889,18 @@ export function mountScreen3Bg(host) {
       lastStaticMode = staticMode;
       prevDirtyRects.length = 0;
     } else {
-      for (let i = 0; i < bakedTwinkle.length; i++) {
-        const st = bakedTwinkle[i];
-        const span = st.pad * 2;
-        ctx.clearRect(st.x - st.pad, st.y - st.pad, span, span);
-      }
+      let cy0 = starClearH > 0 ? starClearTop : height;
+      let cy1 = starClearH > 0 ? starClearTop + starClearH : 0;
       for (let i = 0; i < prevDirtyRects.length; i += 4) {
-        ctx.clearRect(prevDirtyRects[i], prevDirtyRects[i + 1], prevDirtyRects[i + 2], prevDirtyRects[i + 3]);
+        const ry0 = prevDirtyRects[i + 1];
+        const ry1 = ry0 + prevDirtyRects[i + 3];
+        if (ry0 < cy0) cy0 = ry0;
+        if (ry1 > cy1) cy1 = ry1;
+      }
+      if (cy1 > cy0) {
+        const y0 = Math.max(0, Math.floor(cy0));
+        const h0 = Math.min(height, Math.ceil(cy1)) - y0;
+        if (h0 > 0) ctx.clearRect(0, y0, width, h0);
       }
       prevDirtyRects.length = 0;
     }
@@ -951,19 +1005,12 @@ export function mountScreen3Bg(host) {
         const ry1 = Math.max(hy, ty) + pad;
         prevDirtyRects.push(rx0, ry0, rx1 - rx0, ry1 - ry0);
 
-        const grad = ctx.createLinearGradient(hx, hy, tx, ty);
-        grad.addColorStop(0, `rgba(255,255,255,${(st.peak * env).toFixed(3)})`);
-        grad.addColorStop(0.24, `rgba(232,232,232,${(st.peak * 0.22 * env).toFixed(3)})`);
-        grad.addColorStop(1, "rgba(255,255,255,0)");
-
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = grad;
-        ctx.lineWidth = 0.8;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(hx, hy);
-        ctx.lineTo(tx, ty);
-        ctx.stroke();
+        ctx.save();
+        ctx.translate(hx, hy);
+        ctx.rotate(Math.atan2(-st.uy, -st.ux));
+        ctx.globalAlpha = st.peak * env;
+        ctx.drawImage(streakSprite, 0, -STREAK_LINE_W * 0.5, activeLen, STREAK_LINE_W);
+        ctx.restore();
 
         ctx.globalAlpha = st.peak * 0.58 * env;
         ctx.drawImage(bloomSprite, hx - STREAK_BLOOM_R, hy - STREAK_BLOOM_R, STREAK_BLOOM_R * 2, STREAK_BLOOM_R * 2);

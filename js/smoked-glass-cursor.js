@@ -39,6 +39,7 @@
   const SHADOW_BAKE_PAD = 12;
   const GLOW_BAKE_PAD = 24;
   const MAX_BAKE_SCALE = 3;
+  const PREWARM_VARIANTS = ["pointer", "scroll"];
   const ARROW_CLIP_PTS = [
     [0, 0],
     [0.91, 0.54],
@@ -942,10 +943,19 @@
 
     const sw = Math.max(1, Math.round(spec.w * scale));
     const sh = Math.max(1, Math.round(spec.h * scale));
+    const tempCanvases = [];
+    const freeTempCanvases = () => {
+      for (let i = 0; i < tempCanvases.length; i++) {
+        tempCanvases[i].width = 0;
+        tempCanvases[i].height = 0;
+      }
+      tempCanvases.length = 0;
+    };
     const makeLayer = (w, h) => {
       const c = document.createElement("canvas");
       c.width = w;
       c.height = h;
+      tempCanvases.push(c);
       return { c, g: c.getContext("2d") };
     };
 
@@ -966,6 +976,7 @@
       const ch = sh * 0.86;
       core.g.drawImage(maskImg, (sw - cw) * 0.5, (sh - ch) * 0.5, cw, ch);
     } else {
+      freeTempCanvases();
       return Promise.resolve(null);
     }
 
@@ -1043,6 +1054,7 @@
       canvasToBlobUrl(renderShadow(restCaustic, restBlur)),
       canvasToBlobUrl(renderShadow(1, 1)),
     ]).then((urls) => {
+      freeTempCanvases();
       pendingBakes.delete(key);
       if (gen !== bakeGen || urls.some((u) => !u)) {
         if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
@@ -1263,6 +1275,7 @@
     let paintedDriftY = NaN;
 
     let loopId = 0;
+    let inTick = false;
     let lastClock = 0;
 
     function installStyles() {
@@ -1383,21 +1396,26 @@
 
     function schedulePointerPrewarm(scale) {
       if (isDestroyed || prewarmTimer || !supportsCanvasFilter()) return;
-      const pKey = bakeCacheKey("pointer", scale, opts.light, opts.glow);
-      if (bakedLayerCache.has(pKey) || pendingBakes.has(pKey)) return;
+      const missing = PREWARM_VARIANTS.filter((name) => {
+        const key = bakeCacheKey(name, scale, opts.light, opts.glow);
+        return !bakedLayerCache.has(key) && !pendingBakes.has(key);
+      });
+      if (!missing.length) return;
       const run = () => {
         prewarmTimer = 0;
         if (isDestroyed) return;
-        const pSpec = VARIANTS.pointer;
-        const kick = (img) => {
-          if (!isDestroyed) {
-            bakeVariantLayersAsync("pointer", pSpec, scale, opts.light, opts.glow, img);
-          }
-        };
-        const entry = getMaskImage("pointer", pSpec, () => {
+        for (const name of missing) {
+          const spec = VARIANTS[name];
+          const kick = (img) => {
+            if (!isDestroyed) {
+              bakeVariantLayersAsync(name, spec, scale, opts.light, opts.glow, img);
+            }
+          };
+          const entry = getMaskImage(name, spec, () => {
+            if (entry.ready) kick(entry.img);
+          });
           if (entry.ready) kick(entry.img);
-        });
-        if (entry.ready) kick(entry.img);
+        }
       };
       if (typeof window.requestIdleCallback === "function") {
         prewarmTimer = window.requestIdleCallback(run, { timeout: 250 });
@@ -1710,7 +1728,12 @@
           pendingComposedPath = null;
         }
         syncPressed((pendingButtons & PRIMARY_BUTTON) !== 0);
-        syncTarget(pendingTarget, false);
+        inTick = true;
+        try {
+          syncTarget(pendingTarget, false);
+        } finally {
+          inTick = false;
+        }
         if (!isAwake) {
           return;
         }
@@ -1727,7 +1750,12 @@
         pendingScrollSync = false;
         const under = document.elementFromPoint(mouseX, mouseY);
         if (under) {
-          syncTarget(under, true);
+          inTick = true;
+          try {
+            syncTarget(under, true);
+          } finally {
+            inTick = false;
+          }
           if (!isAwake) {
             return;
           }
@@ -1781,11 +1809,13 @@
       }
 
       paintAura(false);
-      loopId = window.requestAnimationFrame(tick);
+      if (!loopId) {
+        loopId = window.requestAnimationFrame(tick);
+      }
     }
 
     function startLoop() {
-      if (!isAwake || loopId) {
+      if (!isAwake || loopId || inTick) {
         return;
       }
       lastClock = performance.now();
@@ -2012,6 +2042,7 @@
       screenH = window.innerHeight;
       const nextScale = Math.min(MAX_BAKE_SCALE, Math.max(1, (window.devicePixelRatio || 1) * opts.size));
       if (Math.abs(nextScale - bakedScale) > 0.05) {
+        if (bakedScale > 0) revokeBakedCache();
         syncBakedVariant();
       }
       startLoop();

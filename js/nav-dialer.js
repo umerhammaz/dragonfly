@@ -1,7 +1,8 @@
+import { createAudioTick } from "./audio-tick.js";
+
 export function initNavDialer(dialer, button, btnText, sections, defaultRoute) {
   let currentIndex = 0;
   let isAnimating = false;
-  let audioCtx = null;
 
   const applySection = (index) => {
     currentIndex = index;
@@ -11,32 +12,7 @@ export function initNavDialer(dialer, button, btnText, sections, defaultRoute) {
 
   applySection(0);
 
-  const playTick = () => {
-    try {
-      if (!audioCtx) {
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      }
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      
-      const osc = audioCtx.createOscillator();
-      const gainNode = audioCtx.createGain();
-      
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(800, audioCtx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(300, audioCtx.currentTime + 0.05);
-      
-      gainNode.gain.setValueAtTime(0.05, audioCtx.currentTime);
-      gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.05);
-      
-      osc.connect(gainNode);
-      gainNode.connect(audioCtx.destination);
-      
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.05);
-    } catch (e) {
-      // Silently fail if audio context is blocked
-    }
-  };
+  const playTick = createAudioTick({ startHz: 800, endHz: 300, duration: 0.05, volume: 0.05 });
 
   const triggerHaptics = () => {
     if (navigator.vibrate) {
@@ -97,7 +73,6 @@ export function initNavDialer(dialer, button, btnText, sections, defaultRoute) {
     sync,
     destroy: () => {
       dialer.removeEventListener("wheel", onWheel);
-      if (audioCtx) audioCtx.close();
     }
   };
 }

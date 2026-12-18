@@ -346,6 +346,17 @@ function buildBakedGeometry(cloud, n, colorMode, linkStep) {
   };
 }
 
+function ensureBakedGeometry(cloud, bakedCache, n, colorMode, links) {
+  const linkStep = links > 0.01 ? Math.max(1, (n / LINK_SAMPLE) | 0) : 0;
+  const key = `${n}:${colorMode}:${linkStep}`;
+  let geom = bakedCache.get(key);
+  if (!geom) {
+    geom = buildBakedGeometry(cloud, n, colorMode, linkStep);
+    bakedCache.set(key, geom);
+  }
+  return geom;
+}
+
 async function loadCloudData(signal) {
   if (cachedData) return cachedData;
   const res = await fetch(SOURCE_URL, { signal });
@@ -353,6 +364,18 @@ async function loadCloudData(signal) {
   const parsed = parsePresetFromSource(await res.text());
   cachedData = parsed;
   return parsed;
+}
+
+export function prefetchScreen2Cloud() {
+  loadCloudData()
+    .then(({ preset, cloud, bakedCache }) => {
+      const quality = preset.render?.quality || "potato";
+      const tier = TIERS[quality] || TIERS.normal;
+      const baseCount = Math.max(MIN_COUNT, preset.count || 8000);
+      const n = Math.max(MIN_COUNT, Math.round(baseCount * tier.count));
+      ensureBakedGeometry(cloud, bakedCache, n, preset.color?.mode || "radius", preset.render?.links || 0);
+    })
+    .catch(() => {});
 }
 
 function evalAces(v) {
@@ -502,9 +525,11 @@ function createRenderer(host, preset, cloud, bakedCache, opts = {}) {
     const invGamma = 1 / gamma;
     const firstStop = stops[0];
     isUniformColor = stops.every((g) => g === firstStop);
+    const shadeCurve = new Float32Array(SHADE_LEVELS);
     for (let sh = 0; sh < SHADE_LEVELS; sh++) {
       let k = Math.pow(sh / SHADE_MAX, invGamma);
       k = Math.max(0, Math.min(1, (k - 0.5) * contrast + 0.5));
+      shadeCurve[sh] = k;
       uniformAlpha[sh] = Math.round(Math.max(0, Math.min(255, firstStop * k)));
     }
     if (isUniformColor) return;
@@ -515,9 +540,7 @@ function createRenderer(host, preset, cloud, bakedCache, opts = {}) {
       const f = u - i0;
       const g = stops[i0] + (stops[i1] - stops[i0]) * f;
       for (let sh = 0; sh < SHADE_LEVELS; sh++) {
-        let k = Math.pow(sh / SHADE_MAX, invGamma);
-        k = Math.max(0, Math.min(1, (k - 0.5) * contrast + 0.5));
-        const v = Math.round(Math.max(0, Math.min(255, g * k)));
+        const v = Math.round(Math.max(0, Math.min(255, g * shadeCurve[sh])));
         lut[(c << SHADE_SHIFT) | sh] = ((v & 255) << 24) | 0x00ffffff;
       }
     }
@@ -659,13 +682,7 @@ function createRenderer(host, preset, cloud, bakedCache, opts = {}) {
 
   function buildTargets() {
     n = Math.max(MIN_COUNT, Math.round(baseCount * tier.count));
-    const linkStep = render.links > 0.01 ? Math.max(1, (n / LINK_SAMPLE) | 0) : 0;
-    const key = `${n}:${colorMode}:${linkStep}`;
-    let geom = bakedCache.get(key);
-    if (!geom) {
-      geom = buildBakedGeometry(cloud, n, colorMode, linkStep);
-      bakedCache.set(key, geom);
-    }
+    const geom = ensureBakedGeometry(cloud, bakedCache, n, colorMode, render.links);
     uniqueCount = geom.count;
     px = geom.px;
     py = geom.py;
@@ -1051,6 +1068,12 @@ function createRenderer(host, preset, cloud, bakedCache, opts = {}) {
       ro.disconnect();
       io.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
+      canvas.width = 0;
+      canvas.height = 0;
+      off.width = 0;
+      off.height = 0;
+      image = null;
+      buf = null;
       canvas.remove();
     }
   };

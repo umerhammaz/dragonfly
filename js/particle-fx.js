@@ -935,6 +935,12 @@ const ParticleFX = (function createParticleFX(SHAPES) {
 				resizeObserver.disconnect();
 				intersectionObserver.disconnect();
 				window.removeEventListener('pointermove', onPointer);
+				canvas.width = 0;
+				canvas.height = 0;
+				off.width = 0;
+				off.height = 0;
+				image = null;
+				buf = null;
 				canvas.remove();
 				if (ownsHost) host.remove();
 			},

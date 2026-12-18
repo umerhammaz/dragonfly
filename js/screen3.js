@@ -1,4 +1,5 @@
-import { LOGO_BASE, MODELS } from "./models.js";
+import { createAudioTick } from "./audio-tick.js";
+import { MODELS, getModelEntry } from "./models.js";
 import { mountScreen2Cloud } from "./screen2-cloud.js";
 import { mountScreen3Bg } from "./screen3-bg.js";
 
@@ -32,7 +33,9 @@ const BOTTOM_FADE_START = 0.8;
 const BOTTOM_FADE_MID_ALPHA = 0.62;
 const KNOCKOUT_SCALE = 1.76;
 const ATLAS_GUTTER_PX = 2;
-const ATLAS_ROWS = 3;
+const ATLAS_ROWS = 2;
+const ATLAS_BITMAP_DEBOUNCE_MS = 60;
+const BRAND_MEASURE_DEBOUNCE_MS = 100;
 
 const SPOKE_ANGLES_DEG = [-105, -70, -35, 0, 35, 70, 105];
 const SPOKE_ANGLES_RAD = SPOKE_ANGLES_DEG.map((deg) => deg * DEG_TO_RAD);
@@ -99,8 +102,18 @@ const AUDIO_COOLDOWN_MS = 45;
 const WIDTH_BUFFER_PX = 2;
 const ORB_FADE_INNER = 0.56;
 
-const MODEL_IMAGES = new Map();
-const spriteAtlasCache = { px: 0, stride: 0, canvas: null, ctx: null, bitmap: null, dirty: false, gen: 0 };
+const spriteAtlasCache = {
+  px: 0,
+  stride: 0,
+  canvas: null,
+  ctx: null,
+  koCanvas: null,
+  bitmap: null,
+  dirty: false,
+  pending: false,
+  timer: 0,
+  gen: 0
+};
 
 function modIndex(k, len) {
   return ((k % len) + len) % len;
@@ -142,17 +155,24 @@ function evalCssEase(x) {
   return 3 * mt * mt * t * 0.1 + 3 * mt * t * t + t * t * t;
 }
 
-function paintKnockoutCell(g, px, stride) {
-  const oy = stride * 2;
+function paintKnockoutCell(px) {
+  const c = spriteAtlasCache.koCanvas || document.createElement("canvas");
+  if (c.width !== px || c.height !== px) {
+    c.width = px;
+    c.height = px;
+  }
+  const g = c.getContext("2d");
+  if (!g) return;
   const half = px * 0.5;
-  g.clearRect(0, oy, px, px);
-  const grad = g.createRadialGradient(half, oy + half, 0, half, oy + half, half);
+  g.clearRect(0, 0, px, px);
+  const grad = g.createRadialGradient(half, half, 0, half, half, half);
   grad.addColorStop(0, "rgba(0,0,0,1)");
   grad.addColorStop(0.58, "rgba(0,0,0,1)");
   grad.addColorStop(0.74, "rgba(0,0,0,0.92)");
   grad.addColorStop(1, "rgba(0,0,0,0)");
   g.fillStyle = grad;
-  g.fillRect(0, oy, px, px);
+  g.fillRect(0, 0, px, px);
+  spriteAtlasCache.koCanvas = c;
 }
 
 function paintModelCell(g, entry, col, row, px, stride, grayscale, brightness, modelName) {
@@ -208,25 +228,50 @@ function paintModelCell(g, entry, col, row, px, stride, grayscale, brightness, m
   }
 }
 
-function scheduleAtlasBitmap(onReady) {
-  if (spriteAtlasCache.dirty || !spriteAtlasCache.canvas || typeof createImageBitmap !== "function") return;
+function flushAtlasBitmap(onReady) {
+  spriteAtlasCache.timer = 0;
+  if (!spriteAtlasCache.canvas || typeof createImageBitmap !== "function") return;
+  if (spriteAtlasCache.dirty) {
+    spriteAtlasCache.pending = true;
+    return;
+  }
   spriteAtlasCache.dirty = true;
-  queueMicrotask(() => {
-    spriteAtlasCache.dirty = false;
-    if (!spriteAtlasCache.canvas) return;
-    const gen = ++spriteAtlasCache.gen;
-    createImageBitmap(spriteAtlasCache.canvas)
-      .then((bmp) => {
-        if (gen !== spriteAtlasCache.gen) {
-          bmp.close?.();
-          return;
-        }
+  const gen = ++spriteAtlasCache.gen;
+  createImageBitmap(spriteAtlasCache.canvas)
+    .then((bmp) => {
+      spriteAtlasCache.dirty = false;
+      if (gen !== spriteAtlasCache.gen) {
+        bmp.close?.();
+      } else {
         spriteAtlasCache.bitmap?.close?.();
         spriteAtlasCache.bitmap = bmp;
         onReady?.();
-      })
-      .catch(() => {});
-  });
+      }
+      if (spriteAtlasCache.pending) {
+        spriteAtlasCache.pending = false;
+        flushAtlasBitmap(onReady);
+      }
+    })
+    .catch(() => {
+      spriteAtlasCache.dirty = false;
+      if (spriteAtlasCache.pending) {
+        spriteAtlasCache.pending = false;
+        flushAtlasBitmap(onReady);
+      }
+    });
+}
+
+function scheduleAtlasBitmap(onReady, immediate = false) {
+  if (!spriteAtlasCache.canvas || typeof createImageBitmap !== "function") return;
+  if (spriteAtlasCache.timer) {
+    clearTimeout(spriteAtlasCache.timer);
+    spriteAtlasCache.timer = 0;
+  }
+  if (immediate) {
+    queueMicrotask(() => flushAtlasBitmap(onReady));
+    return;
+  }
+  spriteAtlasCache.timer = setTimeout(() => flushAtlasBitmap(onReady), ATLAS_BITMAP_DEBOUNCE_MS);
 }
 
 function addTrimmedSpoke(ctx, x0, y0, qx, qy, x2, y2, straight, len, trimR) {
@@ -247,32 +292,6 @@ function addTrimmedSpoke(ctx, x0, y0, qx, qy, x2, y2, straight, len, trimR) {
   const sy = mt * mt * y0 + 2 * mt * t0 * qy + t0 * t0 * y2;
   ctx.moveTo(sx, sy);
   ctx.quadraticCurveTo(mt * qx + t0 * x2, mt * qy + t0 * y2, x2, y2);
-}
-
-function getModelEntry(model, onReady) {
-  let entry = MODEL_IMAGES.get(model.file);
-  if (!entry) {
-    const img = new Image();
-    img.decoding = "async";
-    entry = { img, state: "loading", listeners: new Set() };
-    img.addEventListener("load", () => {
-      entry.state = "loaded";
-      for (const cb of entry.listeners) cb();
-      entry.listeners.clear();
-    });
-    img.addEventListener("error", () => {
-      entry.state = "error";
-      for (const cb of entry.listeners) cb();
-      entry.listeners.clear();
-    });
-    img.src = `${LOGO_BASE}${model.file}`;
-    img.decode?.().catch(() => {});
-    MODEL_IMAGES.set(model.file, entry);
-  }
-  if (entry.state === "loading" && onReady) {
-    entry.listeners.add(onReady);
-  }
-  return entry;
 }
 
 function createSlot(index) {
@@ -362,7 +381,8 @@ export function mount(stage) {
     const stride = spriteAtlasCache.stride;
     paintModelCell(spriteAtlasCache.ctx, entry, modelIdx, 0, px, stride, 0.75, 0.78, name);
     paintModelCell(spriteAtlasCache.ctx, entry, modelIdx, 1, px, stride, 0.15, 0.98, name);
-    scheduleAtlasBitmap(onAtlasReady);
+    const allSettled = modelEntries.every((item) => item.state !== "loading");
+    scheduleAtlasBitmap(onAtlasReady, allSettled);
     if (reducedMotion.matches) paint(0);
   };
 
@@ -391,44 +411,24 @@ export function mount(stage) {
       paintModelCell(g, modelEntries[i], i, 0, targetPx, stride, 0.75, 0.78, name);
       paintModelCell(g, modelEntries[i], i, 1, targetPx, stride, 0.15, 0.98, name);
     }
-    paintKnockoutCell(g, targetPx, stride);
-    scheduleAtlasBitmap(onAtlasReady);
+    paintKnockoutCell(targetPx);
+    const allSettled = modelEntries.every((item) => item.state !== "loading");
+    scheduleAtlasBitmap(onAtlasReady, allSettled);
   };
 
-  let audioCtx = null;
-  let lastAudioAt = -Infinity;
-  const playTick = () => {
-    const now = performance.now();
-    if (now - lastAudioAt < AUDIO_COOLDOWN_MS) return;
-    lastAudioAt = now;
-    try {
-      if (!audioCtx) {
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      }
-      if (audioCtx.state === "suspended") audioCtx.resume();
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(740, audioCtx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(310, audioCtx.currentTime + 0.045);
-      gain.gain.setValueAtTime(0.035, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.045);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.onended = () => {
-        osc.disconnect();
-        gain.disconnect();
-      };
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.045);
-    } catch {
-      // Ignore blocked audio contexts
-    }
-  };
+  const playTick = createAudioTick({
+    startHz: 740,
+    endHz: 310,
+    duration: 0.045,
+    volume: 0.035,
+    cooldownMs: AUDIO_COOLDOWN_MS
+  });
 
   let widths = [];
   let maxBrandWidth = 0;
   let lastBrandFontSize = "";
+  let lastBrandPx = 0;
+  let brandMeasureTimer = 0;
   let useGpuGlide = false;
   let frontSlot = 0;
   let shownModelIndex = 0;
@@ -465,7 +465,7 @@ export function mount(stage) {
     brandBox.style.width = `${targetW}px`;
   };
 
-  const measureBrandWidths = () => {
+  const measureBrandWidths = (forceExact = false) => {
     if (destroyed) return;
     const nextGpuGlide = rigW > MOBILE_BP && brandFlanks.length >= 2;
     const glideChanged = nextGpuGlide !== useGpuGlide;
@@ -474,29 +474,49 @@ export function mount(stage) {
     brandLine?.classList.toggle("is-gpu-glide", useGpuGlide);
 
     const fontSize = getComputedStyle(brandBox).fontSize;
-    if (widths.length !== MODELS.length || fontSize !== lastBrandFontSize) {
-      lastBrandFontSize = fontSize;
-      const frag = document.createDocumentFragment();
-      const probes = new Array(MODELS.length);
-      for (let i = 0; i < MODELS.length; i++) {
-        const probe = document.createElement("span");
-        probe.className = "orbit-brand__slot";
-        probe.style.position = "absolute";
-        probe.style.visibility = "hidden";
-        probe.style.pointerEvents = "none";
-        probe.textContent = MODELS[i].name;
-        probes[i] = probe;
-        frag.append(probe);
+    const nextPx = parseFloat(fontSize) || 0;
+    if (forceExact || widths.length !== MODELS.length || fontSize !== lastBrandFontSize) {
+      if (!forceExact && widths.length === MODELS.length && lastBrandPx > 0 && nextPx > 0) {
+        const ratio = nextPx / lastBrandPx;
+        maxBrandWidth = 0;
+        for (let i = 0; i < widths.length; i++) {
+          widths[i] = Math.ceil(widths[i] * ratio);
+          if (widths[i] > maxBrandWidth) maxBrandWidth = widths[i];
+        }
+        lastBrandFontSize = fontSize;
+        lastBrandPx = nextPx;
+        clearTimeout(brandMeasureTimer);
+        brandMeasureTimer = setTimeout(() => {
+          brandMeasureTimer = 0;
+          measureBrandWidths(true);
+        }, BRAND_MEASURE_DEBOUNCE_MS);
+      } else {
+        clearTimeout(brandMeasureTimer);
+        brandMeasureTimer = 0;
+        lastBrandFontSize = fontSize;
+        lastBrandPx = nextPx;
+        const frag = document.createDocumentFragment();
+        const probes = new Array(MODELS.length);
+        for (let i = 0; i < MODELS.length; i++) {
+          const probe = document.createElement("span");
+          probe.className = "orbit-brand__slot";
+          probe.style.position = "absolute";
+          probe.style.visibility = "hidden";
+          probe.style.pointerEvents = "none";
+          probe.textContent = MODELS[i].name;
+          probes[i] = probe;
+          frag.append(probe);
+        }
+        brandBox.append(frag);
+        maxBrandWidth = 0;
+        widths = new Array(MODELS.length);
+        for (let i = 0; i < MODELS.length; i++) {
+          const w = Math.ceil(probes[i].getBoundingClientRect().width) + WIDTH_BUFFER_PX;
+          widths[i] = w;
+          if (w > maxBrandWidth) maxBrandWidth = w;
+        }
+        for (let i = 0; i < probes.length; i++) probes[i].remove();
       }
-      brandBox.append(frag);
-      maxBrandWidth = 0;
-      widths = new Array(MODELS.length);
-      for (let i = 0; i < MODELS.length; i++) {
-        const w = Math.ceil(probes[i].getBoundingClientRect().width) + WIDTH_BUFFER_PX;
-        widths[i] = w;
-        if (w > maxBrandWidth) maxBrandWidth = w;
-      }
-      for (let i = 0; i < probes.length; i++) probes[i].remove();
     } else if (!glideChanged) {
       return;
     }
@@ -563,7 +583,22 @@ export function mount(stage) {
     slots.push(slot);
     fragment.append(slot.btn);
   }
+  // Single desktop hit-proxy avoids promoting all orbiting ARIA buttons into GPU layers.
+  const hitProxy = document.createElement("button");
+  hitProxy.type = "button";
+  hitProxy.className = "orbit-node";
+  hitProxy.dataset.cursor = "pointer";
+  hitProxy.setAttribute("aria-hidden", "true");
+  hitProxy.tabIndex = -1;
+  hitProxy.style.visibility = "hidden";
+  hitProxy.style.pointerEvents = "none";
+  fragment.append(hitProxy);
   track.append(fragment);
+
+  let proxySlot = null;
+  let proxyLastX = NaN;
+  let proxyLastY = NaN;
+  let proxyLastScale = NaN;
 
   const assignSlotModel = (slot, k) => {
     slot.k = k;
@@ -918,15 +953,20 @@ export function mount(stage) {
     const cellPx = spriteAtlasCache.px;
     const stride = spriteAtlasCache.stride;
 
-    // 2. Single destination-out batch: node knockouts from packed atlas + narrow bottom-corner fades.
+    // 2. Single destination-out batch: standalone radial knockout + narrow bottom-corner fades.
     ringsCtx.globalCompositeOperation = "destination-out";
-    if (atlasSrc && cellPx > 0) {
-      const koY = stride * 2;
+    const koSrc = spriteAtlasCache.koCanvas;
+    if (koSrc && cellPx > 0) {
+      let lastKoAlpha = -1;
       for (let i = 0; i < visibleSlots.length; i++) {
         const slot = visibleSlots[i];
         const d = cachedNodeSize * KNOCKOUT_SCALE * slot.scale;
-        ringsCtx.globalAlpha = clamp(slot.vis * MASK_VIS_GAIN, 0, 1);
-        ringsCtx.drawImage(atlasSrc, 0, koY, cellPx, cellPx, slot.x - d * 0.5, slot.y - d * 0.5, d, d);
+        const a = clamp(slot.vis * MASK_VIS_GAIN, 0, 1);
+        if (a !== lastKoAlpha) {
+          lastKoAlpha = a;
+          ringsCtx.globalAlpha = a;
+        }
+        ringsCtx.drawImage(koSrc, slot.x - d * 0.5, slot.y - d * 0.5, d, d);
       }
     }
     ringsCtx.globalAlpha = 1;
@@ -986,6 +1026,7 @@ export function mount(stage) {
 
   const paint = (dt) => {
     const staticMode = reducedMotion.matches;
+    const useHitProxy = finePointer.matches;
     const isPausedByInput = hoveredK !== null || lockedK !== null;
     const targetSpeed = staticMode || isPausedByInput ? 0 : BASE_SPEED_SLOTS;
 
@@ -1112,12 +1153,13 @@ export function mount(stage) {
       if (interactive !== slot.wasInteractive) {
         slot.wasInteractive = interactive;
         slot.btn.style.visibility = interactive ? "visible" : "hidden";
-        slot.btn.style.pointerEvents = interactive ? "auto" : "none";
+        slot.btn.style.pointerEvents = interactive && !useHitProxy ? "auto" : "none";
         slot.btn.tabIndex = interactive ? 0 : -1;
       }
+      const needSlotTransform = useHitProxy ? slot.focused : (becameInteractive || syncDom || slot.focused);
       if (
         interactive &&
-        (becameInteractive || syncDom || slot.focused) &&
+        needSlotTransform &&
         (
           !(Math.abs(x - slot.lastX) < NODE_POS_EPS) ||
           !(Math.abs(y - slot.lastY) < NODE_POS_EPS) ||
@@ -1129,6 +1171,66 @@ export function mount(stage) {
         slot.lastScale = scale;
         slot.btn.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(3)})`;
       }
+    }
+
+    if (useHitProxy) {
+      let nextProxy = null;
+      if (ptrInside) {
+        const pmx = ptrStageX - rigW * 0.5;
+        const pmy = ptrStageY - orbitCy;
+        let bestD2 = Infinity;
+        for (let i = 0; i < visibleSlots.length; i++) {
+          const slot = visibleSlots[i];
+          if (slot.vis < INTERACT_VIS_MIN) continue;
+          const r = cachedNodeSize * 0.5 * slot.scale;
+          const dx = pmx - slot.x;
+          const dy = pmy - slot.y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 <= r * r && d2 < bestD2) {
+            bestD2 = d2;
+            nextProxy = slot;
+          }
+        }
+      }
+      if (nextProxy !== proxySlot) {
+        if (proxySlot) proxySlot.hovered = false;
+        proxySlot = nextProxy;
+        clearHover();
+        if (proxySlot) {
+          const hoveredSlot = proxySlot;
+          hoveredSlot.hovered = true;
+          hitProxy.style.visibility = "visible";
+          hitProxy.style.pointerEvents = "auto";
+          proxyLastX = NaN;
+          hoverTimer = setTimeout(() => {
+            if (proxySlot === hoveredSlot && hoveredSlot.vis >= INTERACT_VIS_MIN) {
+              hoveredK = hoveredSlot.k;
+              if (reducedMotion.matches) paint(0);
+            }
+          }, HOVER_DWELL_MS);
+        } else {
+          hitProxy.style.visibility = "hidden";
+          hitProxy.style.pointerEvents = "none";
+        }
+      }
+      if (
+        proxySlot &&
+        (
+          !(Math.abs(proxySlot.x - proxyLastX) < NODE_POS_EPS) ||
+          !(Math.abs(proxySlot.y - proxyLastY) < NODE_POS_EPS) ||
+          !(Math.abs(proxySlot.scale - proxyLastScale) < NODE_SCALE_EPS)
+        )
+      ) {
+        proxyLastX = proxySlot.x;
+        proxyLastY = proxySlot.y;
+        proxyLastScale = proxySlot.scale;
+        hitProxy.style.transform = `translate3d(${proxySlot.x.toFixed(2)}px, ${proxySlot.y.toFixed(2)}px, 0) scale(${proxySlot.scale.toFixed(3)})`;
+      }
+    } else if (proxySlot) {
+      proxySlot.hovered = false;
+      proxySlot = null;
+      hitProxy.style.visibility = "hidden";
+      hitProxy.style.pointerEvents = "none";
     }
 
     if (bg && (staticMode || dt <= 0)) {
@@ -1227,11 +1329,19 @@ export function mount(stage) {
     if (reducedMotion.matches) paint(0);
   };
 
+  hitProxy.addEventListener(
+    "click",
+    () => {
+      if (proxySlot) lockSlot(proxySlot);
+    },
+    { signal }
+  );
+
   for (const slot of slots) {
     slot.btn.addEventListener(
       "pointerenter",
       (e) => {
-        if (e.pointerType === "touch" || slot.vis < INTERACT_VIS_MIN) return;
+        if (finePointer.matches || e.pointerType === "touch" || slot.vis < INTERACT_VIS_MIN) return;
         slot.hovered = true;
         if (reducedMotion.matches) paint(0);
         clearTimeout(hoverTimer);
@@ -1248,7 +1358,7 @@ export function mount(stage) {
     slot.btn.addEventListener(
       "pointerleave",
       (e) => {
-        if (e.pointerType === "touch") return;
+        if (finePointer.matches || e.pointerType === "touch") return;
         slot.hovered = false;
         clearHover();
         if (reducedMotion.matches) paint(0);
@@ -1262,6 +1372,7 @@ export function mount(stage) {
         if (!slot.btn.matches(":focus-visible") || slot.vis < INTERACT_VIS_MIN) return;
         slot.focused = true;
         hoveredK = slot.k;
+        slot.lastX = NaN;
         if (reducedMotion.matches) paint(0);
       },
       { signal }
@@ -1271,6 +1382,10 @@ export function mount(stage) {
       "blur",
       () => {
         slot.focused = false;
+        if (finePointer.matches) {
+          slot.btn.style.transform = "";
+          slot.lastX = NaN;
+        }
         clearHover();
         if (reducedMotion.matches) paint(0);
       },
@@ -1290,12 +1405,23 @@ export function mount(stage) {
   const onPointerLeave = () => {
     ptrInside = false;
     ptrDirty = false;
+    if (proxySlot) {
+      proxySlot.hovered = false;
+      proxySlot = null;
+      clearHover();
+      hitProxy.style.visibility = "hidden";
+      hitProxy.style.pointerEvents = "none";
+    }
+  };
+
+  const onTransitionEnd = (e) => {
+    if (e.target === stage) refreshRigRect();
   };
 
   window.addEventListener("pointermove", onPointerMove, { passive: true, signal });
   window.addEventListener("resize", refreshRigRect, { passive: true, signal });
   stage.addEventListener("scroll", refreshRigRect, { passive: true, signal });
-  stage.addEventListener("transitionend", refreshRigRect, { passive: true, signal });
+  stage.addEventListener("transitionend", onTransitionEnd, { passive: true, signal });
   document.documentElement.addEventListener("pointerleave", onPointerLeave, { passive: true, signal });
   window.addEventListener("blur", onPointerLeave, { passive: true, signal });
 
@@ -1465,10 +1591,10 @@ export function mount(stage) {
     stopLoop();
     clearHover();
     clearTimeout(lockTimer);
+    clearTimeout(brandMeasureTimer);
     controller.abort();
     resizeObserver.disconnect();
     intersectionObserver.disconnect();
-    if (audioCtx) audioCtx.close();
     bg?.destroy();
     bgHost?.remove();
     fx?.destroy();

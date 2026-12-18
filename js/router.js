@@ -161,10 +161,48 @@ export function initRouter(stage, { onRouteChange } = {}) {
     });
   };
 
+  let prefetchIdle = 0;
+  let prefetchTimer = 0;
+  const cancelPrefetch = () => {
+    if (prefetchIdle && typeof window.cancelIdleCallback === "function") {
+      window.cancelIdleCallback(prefetchIdle);
+      prefetchIdle = 0;
+    }
+    if (prefetchTimer) {
+      clearTimeout(prefetchTimer);
+      prefetchTimer = 0;
+    }
+  };
+
+  const prefetchScreens = () => {
+    prefetchIdle = 0;
+    prefetchTimer = 0;
+    for (const entry of Object.values(SCREENS)) {
+      fetchHtml(entry.file).catch(() => {});
+      if (entry.css && !loadedStyles.has(entry.css) && !document.head.querySelector(`link[rel="prefetch"][href="${entry.css}"]`)) {
+        const link = document.createElement("link");
+        link.rel = "prefetch";
+        link.as = "style";
+        link.href = entry.css;
+        document.head.appendChild(link);
+      }
+      if (entry.module) import(entry.module).catch(() => {});
+    }
+    import("./screen2-cloud.js")
+      .then((mod) => mod.prefetchScreen2Cloud?.())
+      .catch(() => {});
+  };
+
   window.addEventListener("hashchange", render);
   render();
+  if (typeof window.requestIdleCallback === "function") {
+    prefetchIdle = window.requestIdleCallback(prefetchScreens, { timeout: 1500 });
+  } else {
+    prefetchTimer = setTimeout(prefetchScreens, 800);
+  }
 
   return () => {
+    cancelPrefetch();
     window.removeEventListener("hashchange", render);
     if (activeController) activeController.abort();
     if (activeCleanup) activeCleanup();

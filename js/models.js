@@ -19,3 +19,37 @@ export const MODELS = [
   { name: "Spark", file: "spark.svg" },
   { name: "Nova", file: "nova.svg" }
 ];
+
+const MODEL_IMAGES = new Map();
+
+export function getModelEntry(model, onReady) {
+  let entry = MODEL_IMAGES.get(model.file);
+  if (!entry) {
+    const img = new Image();
+    img.decoding = "async";
+    entry = { img, state: "loading", listeners: new Set() };
+    img.addEventListener("load", () => {
+      entry.state = "loaded";
+      for (const cb of entry.listeners) cb();
+      entry.listeners.clear();
+    });
+    img.addEventListener("error", () => {
+      entry.state = "error";
+      for (const cb of entry.listeners) cb();
+      entry.listeners.clear();
+    });
+    img.src = `${LOGO_BASE}${model.file}`;
+    img.decode?.().catch(() => {});
+    MODEL_IMAGES.set(model.file, entry);
+  }
+  if (entry.state === "loading" && onReady) {
+    entry.listeners.add(onReady);
+  }
+  return entry;
+}
+
+export function preloadModels() {
+  for (let i = 0; i < MODELS.length; i++) {
+    getModelEntry(MODELS[i]);
+  }
+}
